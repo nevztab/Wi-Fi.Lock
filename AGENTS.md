@@ -147,7 +147,7 @@ Planlanan temel mesaj tipleri:
 ## 7. Teknik Kararlar ve Donanım Eşleşmesi
 
 - [x] **MCU Modeli:**
-  - `firmware/esp-lock` → **NodeMCU-32 v1.3 (ESP32, `nodemcu-32s`)** — SoftAP istemci RSSI okuma desteği (`esp_wifi_ap_get_sta_list`), donanımsal `Serial2`, SPI RFID ve solenoid röle için yeterli GPIO nedeniyle kilit kontrolcüsü olarak seçildi.
+  - `firmware/esp-lock` → **ESP32-WROOM-32U (`esp32dev`, harici IPEX antenli)** — Harici 2.4 GHz anten ile yüksek SoftAP menzili, istemci RSSI okuma desteği (`esp_wifi_ap_get_sta_list`), donanımsal `Serial2`, SPI RFID ve solenoid röle için yeterli GPIO nedeniyle kilit kontrolcüsü olarak seçildi.
   - `firmware/esp-gateway` → **LoLin v3 (ESP8266, `nodemcuv2`)** — İnternet bağlantısı, WebSocket istemcisi ve `esp-lock` ile UART köprüsü için yeterli ve verimli. *(Her iki kart da 3.3V lojik kullandığı için UART TX↔RX doğrudan bağlanabilir, ortak GND zorunludur.)*
 - [ ] **ESP1 ↔ ESP2 Haberleşme:** Fiziksel kablolu **UART (JSON satır bazlı)** önerilir *(LoLin v3 tarafında SoftwareSerial / Serial swap, NodeMCU-32 tarafında donanımsal `Serial2`)*.
 - [ ] **RFID Modülü:** **MFRC522 (SPI, 13.56 MHz)** mı, yoksa **PN532 (I2C/SPI)** mi? (Varsayılan: MFRC522)

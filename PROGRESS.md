@@ -43,6 +43,8 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `main` | `esp-lock` | Hedef kart harici antenli **ESP32-WROOM-32U (`esp32dev`)** olarak güncellendi (`platformio.ini`, `src/main.cpp`, `AGENTS.md`). |
+| 2026-12-26 | `main` | `esp-lock` | SoftAP Wi-Fi menzili maksimuma çıkarıldı (`WIFI_POWER_19_5dBm`, `11B|11G|11N`, `HT20`, `WIFI_PS_NONE`, `inactive_time=10 sn`); `pio run` ile derlendi. |
 | 2026-12-26 | `main` | `esp-lock` | Yakınlık kontrolüne `insideZone` tek-tetikleme mantığı (eşiğin altına düşünce veya kopunca sıfırlanır) ve ağdan düşen cihazların 6 saniyede listeden temizlenmesi için `esp_wifi_set_inactive_time(WIFI_IF_AP, 6)` eklendi; `pio run -t upload` ile yüklendi. |
 | 2026-12-26 | `main` | `web` | Her iki ESP (`esp-gateway` ve `esp-lock`) için canlı telemetri (`rssi`, `freeHeap`, `lockUartAlive`), aktif durum rozeti ve animasyonlu LED flaş deseni rehberini içeren **Hata Kodları & Tanılama** sekmesi (`DiagnosticsTab.tsx`) eklendi. |
 | 2026-12-26 | `feat/esp-lock-rssi-calibration` | `esp-gateway`, `esp-lock` | Her iki ESP tam gerçek zamanlı akışa geçirildi: `esp-gateway` 8 sn heartbeat + WS ping/pong + kayıpsız parçalı UART `SYNC_RULES` gönderimi + GPIO2 LED hata kodları (Wi-Fi/WS/UART); `esp-lock` 1 sn canlı `AP_STATIONS` akışı + kopmada RSSI sıfırlama + `RULES_SYNCED` onayı + GPIO2 LED hata/durum kodları eklendi; her iki karta yüklenip doğrulandı. |

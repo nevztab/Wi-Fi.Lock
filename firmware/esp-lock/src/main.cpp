@@ -20,9 +20,9 @@
   #define PROXIMITY_RSSI_THRESHOLD (-45)
 #endif
 
-// NodeMCU-32 v1.3 (ESP32) Pin Eşlemesi
+// ESP32-WROOM-32U (Harici Antenli) Pin Eşlemesi
 static constexpr uint8_t PIN_SOLENOID_RELAY = 26; // Boot-safe pin
-static constexpr uint8_t PIN_STATUS_LED     = 2;  // NodeMCU-32 dahili mavi LED (Aktif HIGH)
+static constexpr uint8_t PIN_STATUS_LED     = 2;  // Dahili mavi LED (Aktif HIGH)
 static constexpr uint8_t PIN_RFID_SS        = 5;
 static constexpr uint8_t PIN_RFID_RST       = 22;
 static constexpr uint8_t PIN_UART_RX2       = 16; // LoLin D6 (TX) -> ESP32 RX2
@@ -524,7 +524,7 @@ void setup() {
 
   Serial.begin(115200);
   Serial2.begin(GATEWAY_UART_BAUD, SERIAL_8N1, PIN_UART_RX2, PIN_UART_TX2);
-  Serial.println(F("\n[Wi-Fi.Lock] esp-lock (NodeMCU-32 v1.3) başlatılıyor..."));
+  Serial.println(F("\n[Wi-Fi.Lock] esp-lock (ESP32-WROOM-32U) başlatılıyor..."));
 
   loadRulesFromNvs();
 
@@ -547,12 +547,14 @@ void setup() {
     }
   });
   bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, 6, 0, 4);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
-  esp_wifi_set_inactive_time(WIFI_IF_AP, 6); // Menzilden çıkan cihazı 5 dk yerine 6 sn içinde listeden düşür
-  WiFi.setTxPower(WIFI_POWER_15dBm);
+  esp_wifi_set_inactive_time(WIFI_IF_AP, 10); // Uzak mesafede kararlılık + ağdan düşen cihazı ~10 sn'de temizle
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
   wifi_config_t apCfg;
   esp_wifi_get_config(WIFI_IF_AP, &apCfg);
-  Serial.printf("[AP] Hotspot %s | SSID: '%s' | Kanal: %d | TX: 15dBm | IP: %s\n",
+  Serial.printf("[AP] Hotspot %s | SSID: '%s' | Kanal: %d | TX: 19.5dBm (MAX) | IP: %s\n",
                 apOk ? "aktif" : "hatalı",
                 reinterpret_cast<const char*>(apCfg.ap.ssid),
                 apCfg.ap.channel,

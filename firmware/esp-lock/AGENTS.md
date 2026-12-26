@@ -32,7 +32,7 @@
 ## 2. Teknik Yığın
 
 - **Araç:** PlatformIO (`platformio.ini`)
-- **Platform / Kart:** `espressif32` — **NodeMCU-32 v1.3 (`board = nodemcu-32s`)**
+- **Platform / Kart:** `espressif32` — **ESP32-WROOM-32U (`board = esp32dev`, harici IPEX antenli)**
 - **Framework:** Arduino (C++)
 - **Önerilen Kütüphaneler:**
   - `ArduinoJson`
@@ -80,7 +80,7 @@
 - **Sıradaki Adım:** Gerçek kapı prototipinde telefonla SoftAP RSSI eşik kalibrasyonu ve fiziksel MFRC522 RFID kart + zaman penceresi saha testleri yapılacak.
 - **Tamamlanan Gerçek Zamanlı Akış & LED Hata Kodları (`feat/esp-lock-rssi-calibration`):**
   - `AP_STATIONS` (`esp-lock` → `esp-gateway` → API → Web): Bağlantı/kopma anında hemen, cihaz bağlıyken **1 saniyede bir** canlı RSSI akışı, cihaz yokken **10 saniyede bir** UART canlılık bildirimi ve `GET_AP_STATIONS` geldiğinde anında yanıt.
-  - Bağlantısı kopan yetkili cihazın eski RSSI örnekleri ve `insideZone` bayrağı sıfırlanır; eşiği geçince yalnızca 1 kez açar (eşiğin altına düşmeden veya kopmadan tekrar tetiklemez). `esp_wifi_set_inactive_time(WIFI_IF_AP, 6)` ile ağdan düşen cihaz 6 sn içinde listeden silinir. `SYNC_RULES` alındığında `LOCK_STATE (reason: "RULES_SYNCED")` onayı gönderilir.
+  - Bağlantısı kopan yetkili cihazın eski RSSI örnekleri ve `insideZone` bayrağı sıfırlanır; eşiği geçince yalnızca 1 kez açar (eşiğin altına düşmeden veya kopmadan tekrar tetiklemez). SoftAP maksimum menzil için `WIFI_POWER_19_5dBm`, `11B|11G|11N`, `HT20`, `WIFI_PS_NONE` ve `esp_wifi_set_inactive_time(WIFI_IF_AP, 10)` ile yapılandırıldı. `SYNC_RULES` alındığında `LOCK_STATE (reason: "RULES_SYNCED")` onayı gönderilir.
   - **NodeMCU-32 Dahili Mavi LED (`GPIO 2`, Aktif HIGH) Durum / Hata Kodları:**
     - **Sabit Yanık:** Kilit **AÇIK (`UNLOCKED`)** — Röle aktif.
     - **4 hızlı flaş (1.8 sn):** `ERR_DENIED` / `ERR_JSON` — Yetkisiz/saat dışı RFID veya bozuk UART JSON.
