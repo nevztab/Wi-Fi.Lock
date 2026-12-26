@@ -71,11 +71,11 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Tam kilit yönetimi protokolü `src/main.cpp` içine implemente edildi ve `pio run` ile doğrulandı (`nodemcu-32s`, 0 hata / 0 uyarı, RAM %13.4, Flash %60.3).
+- **Durum:** Tam kilit yönetimi protokolü `src/main.cpp` içine implemente edildi, NodeMCU-32 v1.3'e yüklendi ve canlı **Web ↔ Bulut API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle** uçtan uca testi başarıyla geçti.
   - `UNLOCK_CMD` (`durationMs` 1000–10000 ms + otomatik kilitleme) ve `LOCK_CMD` (anında kilitleme) + `LOCK_STATE` (`confirmedByDevice: true`) onayı.
   - `SYNC_RULES` (NVS `Preferences` kalıcı önbelleği) ve `TIME_SYNC` (yerel UTC+3 saat hesaplaması).
   - SoftAP bağlı cihaz MAC + RSSI eşiği + 10 sn cooldown ile otomatik kilit açma ve `ACCESS_EVENT` bildirimi.
   - MFRC522 RFID kart UID + `expiresAtUtc` + gün bitmask + saat aralığı doğrulaması.
   - Dahili mavi LED (`GPIO 2`) röle durumunu (`GPIO 26`) aynalar.
-- **Sıradaki Adım:** NodeMCU-32 v1.3'e yüklenip LoLin v3 ile 3 kablolu UART bağlantısı (`D6↔GPIO16`, `D5↔GPIO17`, `GND↔GND`) üzerinden canlı Web → API → LoLin v3 → NodeMCU-32 → Röle testi yapılacak.
+- **Sıradaki Adım:** Gerçek kapı prototipinde telefonla SoftAP RSSI eşik kalibrasyonu ve fiziksel MFRC522 RFID kart + zaman penceresi saha testleri yapılacak.
 - **Son Güncelleme (2026-12-26):** Tam `esp-lock` protokolü eklendi ve `pio run` ile derlendi.
