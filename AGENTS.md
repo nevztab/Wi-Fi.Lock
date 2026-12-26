@@ -71,9 +71,11 @@ Bu repoda çalışan her AI ajanı aşağıdaki kurallara uymak zorundadır:
    - Bu sayede diğer 2 ortağın AI ajanları projenin son durumunu anında görebilir.
 3. **Sözleşme (Contract) Uyumluluğu:**
    - WebSocket mesaj şeması, REST endpoint'leri veya ESP-arası haberleşme protokolünde bir değişiklik yaparsan, bundan etkilenen diğer modüllerin `AGENTS.md` dosyalarına mutlaka `TODO` veya güncel şema notu ekle.
-4. **Sırları (Secrets) Asla Commit Etme:**
-   - Wi-Fi SSID/şifre, API token, JWT secret, veritabanı şifresi gibi hassas bilgiler repo içine yazılmaz.
-   - Bunun yerine `.env.example` veya `include/secrets.example.h` şablonları eklenir; gerçek dosyalar `.gitignore` içinde tutulur.
+4. **PUBLIC REPO — Sırları (Secrets) ve IP Adreslerini ASLA Commit Etme:**
+   - Bu GitHub reposu **PUBLIC (herkese açık)** olacaktır!
+   - **ASLA repo içine yazılmayacak / commit edilmeyecek veriler:** şifreler, Wi-Fi SSID/şifreleri, API key'ler, cihaz token'ları, JWT secret'ları, gerçek sunucu/bulut/yerel ağ **IP adresleri**, özel domain/port bilgileri, veritabanı bağlantı dizeleri ve sertifika/private key dosyaları (`.pem`, `.key`, `.pfx` vb.).
+   - **Tek Standart (`.env`):** Tüm alt projeler (`firmware/esp-gateway`, `firmware/esp-lock`, `api`, `web`) gizli ve ortama özel bilgileri kendi `.env` dosyasında saklar. Repo'ya yalnızca sahte/yer tutucu değerler içeren `.env.example` dosyaları commit edilir.
+   - **Commit Öncesi Zorunlu Kontrol:** Her geliştirici ve her AI ajanı, commit veya PR öncesinde `git status` ve `git diff --staged` çıktısını kontrol ederek hiçbir `.env` dosyasının, gerçek IP adresinin, şifrenin veya anahtarın sızmadığını doğrulamak zorundadır.
 5. **Kapsama Sadık Kal:**
    - Çalıştığın branch'in kapsamı dışındaki modüllerde gereksiz refactor yapma. Diğer ekip üyeleriyle merge çakışmasını (conflict) en aza indir.
 6. **Doğrulama Yapmadan Bitirme:**

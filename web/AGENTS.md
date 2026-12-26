@@ -51,7 +51,7 @@ web/
 
 ## 4. Geliştirme Kuralları
 
-- **Ortam Değişkenleri:** API ve WebSocket adreslerini kod içine sabit yazma; `VITE_API_URL` ve `VITE_WS_URL` kullan, şablonu `.env.example` içinde tut.
+- **Ortam Değişkenleri & IP Adresleri (PUBLIC REPO):** Bulut API/WebSocket IP veya domain adreslerini, API key'leri veya gizli bilgileri kod içine ASLA sabit yazma; tümünü `web/.env` içinde (`VITE_API_URL`, `VITE_WS_URL`) tut. `.env` ASLA commit edilmez; repo'da yalnızca `web/.env.example` bulunur.
 - **Tip Güvenliği:** API DTO'ları ve WebSocket mesaj tipleri `src/types/` altında tanımlanır ve `api/` sözleşmesiyle senkron tutulur.
 - **WebSocket Dayanıklılığı:** Bağlantı koptuğunda kullanıcıya görsel durum göster (Bağlanıyor / Çevrimdışı) ve otomatik yeniden bağlan.
 - **Doğrulama:** Değişiklik sonrası `npm run build` (ve varsa lint/test) hatasız geçmelidir.
@@ -60,5 +60,6 @@ web/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Proje henüz oluşturulmadı (React + Vite kurulumu bekleniyor).
-- **Son Güncelleme (2026-12-26):** `AGENTS.md` oluşturuldu.
+- **Durum:** React 19 + Vite 6 + TypeScript iskeleti oluşturuldu (`package.json`, `.env.example`, `src/types/protocol.ts`, `src/api/client.ts`, `src/hooks/useLockWebSocket.ts`, `src/App.tsx`).
+- **Sıradaki Adım:** `npm install && npm run dev` ile çalıştırma; cihaz ekleme/silme, misafir RFID gün/saat kuralı oluşturma formları ve canlı erişim logu filtreleme ekranları eklenecek.
+- **Son Güncelleme (2026-12-26):** React + Vite başlangıç iskeleti oluşturuldu.

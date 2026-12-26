@@ -6,7 +6,7 @@
 
 ## Mevcut Proje Aşaması
 
-- **Aşama:** `0 — Kurulum & Ajan Dokümantasyonu`
+- **Aşama:** `1 — Monorepo İskeleti Hazır (Feature Branch Geliştirmesine Açık)`
 - **Son Güncelleme:** `2026-12-26`
 
 ---
@@ -15,23 +15,25 @@
 
 | Modül | Dizin | Durum | Son Güncelleyen / Branch | Sıradaki Adım |
 | :--- | :--- | :--- | :--- | :--- |
-| Kök & Dokümantasyon | `/` | Hazır (İlk sürüm) | `main` | Alt proje iskeletleri oluşturulacak |
-| ESP #1 (Gateway) | `firmware/esp-gateway/` | Bekliyor (Sadece `AGENTS.md`) | `main` | PlatformIO projesi oluşturulacak |
-| ESP #2 (Lock Controller) | `firmware/esp-lock/` | Bekliyor (Sadece `AGENTS.md`) | `main` | PlatformIO projesi oluşturulacak |
-| Backend API | `api/` | Bekliyor (Sadece `AGENTS.md`) | `main` | .NET Minimal API projesi oluşturulacak |
-| Web Dashboard | `web/` | Bekliyor (Sadece `AGENTS.md`) | `main` | React (Vite) projesi oluşturulacak |
+| Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Ekip feature branch'leri açabilir |
+| ESP #1 (Gateway) | `firmware/esp-gateway/` | İskelet Hazır (LoLin v3 / ESP8266) | `main` | `pio run` derleme & UART/WS testi |
+| ESP #2 (Lock Controller) | `firmware/esp-lock/` | İskelet Hazır (NodeMCU-32 v1.3 / ESP32) | `main` | `SYNC_RULES` NVS + zaman penceresi + RSSI eşleştirme |
+| Backend API | `api/` | İskelet Hazır & Derlendi (.NET 10, 0 hata) | `main` | EF Core (SQLite/PostgreSQL) & Auth eklenmesi |
+| Web Dashboard | `web/` | İskelet Hazır (React 19 + Vite + TS) | `main` | `npm install` + Cihaz/RFID form ekranları |
 
 ---
 
 ## Aktif İşler / Yol Haritası
 
 - [x] Kök `AGENTS.md`, `PROGRESS.md` ve alt proje `AGENTS.md` dosyalarının oluşturulması
-- [ ] PlatformIO ile `firmware/esp-gateway` projesinin oluşturulması
-- [ ] PlatformIO ile `firmware/esp-lock` projesinin oluşturulması
-- [ ] `web/` altında React web dashboard projesinin oluşturulması
-- [ ] `api/` altında .NET Minimal API projesinin oluşturulması
-- [ ] `.gitignore` ve örnek secret/env şablonlarının eklenmesi
-- [ ] Ortak WebSocket & UART protokol sözleşmesinin kesinleştirilmesi
+- [x] `.gitignore` ve örnek secret/env şablonlarının eklenmesi
+- [x] PlatformIO ile `firmware/esp-gateway` (LoLin v3) projesinin oluşturulması
+- [x] PlatformIO ile `firmware/esp-lock` (NodeMCU-32 v1.3) projesinin oluşturulması
+- [x] `web/` altında React web dashboard projesinin oluşturulması
+- [x] `api/` altında .NET 10 Minimal API projesinin oluşturulması ve `dotnet build` doğrulaması
+- [ ] `esp-lock` yerel kural önbelleği (`SYNC_RULES`), `TIME_SYNC` ve RFID saat aralığı kontrolü
+- [ ] `api/` EF Core veritabanı kalıcılığı ve dashboard kimlik doğrulaması
+- [ ] `web/` cihaz ve misafir RFID zaman kuralı yönetim formları
 
 ---
 
@@ -39,5 +41,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `main` | `security` | Public repo güvenliği uygulandı: Tüm şifre, token, API key ve IP adresleri yalnızca `.env` dosyalarında tutulacak şekilde `.gitignore`, tüm `AGENTS.md` dosyaları, `api/` (`DotEnvLoader` + `.env.example`) ve `firmware/*` (`load_env.py` + `.env.example`) güncellendi. |
+| 2026-12-26 | `main` | `all` | İlk monorepo iskeleti kuruldu: `.gitignore`, `firmware/esp-gateway` (LoLin v3), `firmware/esp-lock` (NodeMCU-32 v1.3), `web` (React+Vite+TS) ve `api` (.NET 10 Minimal API, `dotnet build` 0 uyarı / 0 hata ile doğrulandı). |
 | 2026-12-26 | `main` | `firmware` | Kart eşleşmesi kesinleştirildi: `esp-lock` → NodeMCU-32 v1.3 (`nodemcu-32s`), `esp-gateway` → LoLin v3 (`nodemcuv2`). Pin eşlemeleri ve `AGENTS.md` dosyaları güncellendi. |
 | 2026-12-26 | `main` | `docs` | Kök `AGENTS.md`, `PROGRESS.md` ve 4 alt proje (`esp-gateway`, `esp-lock`, `api`, `web`) için `AGENTS.md` dosyaları oluşturuldu. |

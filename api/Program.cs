@@ -1,0 +1,75 @@
+using WiFiLock.Api.Config;
+using WiFiLock.Api.Data;
+using WiFiLock.Api.Endpoints;
+using WiFiLock.Api.WebSockets;
+
+// Yerel geliştirmede api/.env dosyasını yükle (.env asla git'e eklenmez)
+DotEnvLoader.LoadIfExists(Path.Combine(Directory.GetCurrentDirectory(), ".env"));
+
+var builder = WebApplication.CreateBuilder(args);
+
+var corsRaw = Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS") ?? "http://localhost:5173";
+var allowedOrigins = corsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+        policy.WithOrigins(allowedOrigins)
+              .AllowAnyHeader()
+              .AllowAnyMethod());
+});
+
+builder.Services.AddSingleton<ILockStore, InMemoryLockStore>();
+builder.Services.AddSingleton<LockWebSocketHub>();
+
+var app = builder.Build();
+
+app.UseCors();
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(30)
+});
+
+// WebSocket: ESP-Gateway bağlantısı (/ws/device)
+app.Map("/ws/device", async (HttpContext ctx, LockWebSocketHub hub) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    var expectedToken = Environment.GetEnvironmentVariable("DEVICE_AUTH_TOKEN");
+    var providedToken = ctx.Request.Headers["X-Device-Token"].ToString();
+    if (string.IsNullOrWhiteSpace(expectedToken) || providedToken != expectedToken)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    var deviceId = ctx.Request.Headers["X-Device-Id"].ToString();
+    if (string.IsNullOrWhiteSpace(deviceId))
+    {
+        deviceId = "esp-gateway-unknown";
+    }
+
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    await hub.HandleDeviceSocketAsync(deviceId, ws, ctx.RequestAborted);
+});
+
+// WebSocket: React Dashboard bağlantısı (/ws/dashboard)
+app.Map("/ws/dashboard", async (HttpContext ctx, LockWebSocketHub hub) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    await hub.HandleDashboardSocketAsync(ws, ctx.RequestAborted);
+});
+
+app.MapWiFiLockEndpoints();
+
+app.Run();

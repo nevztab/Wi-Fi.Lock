@@ -49,7 +49,7 @@
 
 - **Blocking Kod Yazma:** `delay()` yerine `millis()` tabanlı non-blocking zamanlayıcılar kullan; WebSocket `loop()` çağrısı ve ESP8266 watchdog'u kesintiye uğramamalı.
 - **RAM Yönetimi (ESP8266):** ESP8266 sınırlı heap'e (~80 KB) sahiptir; `String` parçalanmasından (fragmentation) kaçın, sabit boyutlu buffer ve `JsonDocument` kullan. TLS (`wss://`) kullanılırsa BearSSL bellek bütçesine dikkat et.
-- **Sırlar:** Wi-Fi bilgileri ve WebSocket cihaz token'ı `include/secrets.h` içinde tutulur (`.gitignore`'da). Repo'ya yalnızca `include/secrets.example.h` eklenir.
+- **Sırlar & IP Adresleri (PUBLIC REPO):** Wi-Fi SSID/şifre, bulut sunucu IP/domain ve `DEVICE_TOKEN` yalnızca `firmware/esp-gateway/.env` dosyasında tutulur (`load_env.py` ile derleme anında yüklenir). `.env` dosyası `.gitignore` içindedir ve ASLA commit edilmez; repo'da yalnızca `.env.example` yer alır.
 - **Protokol Dayanıklılığı:** `esp-lock` ile haberleşmede satır sonu (`\n`) ile ayrılmış JSON mesajları kullan (baud: `9600` veya `19200` — SoftwareSerial için kararlı hız); bozuk/eksik satırları güvenle düşür ve logla.
 - **Derleme Kontrolü:** Değişiklik sonrası `pio run` ile derlemenin geçtiğini doğrula.
 
@@ -57,5 +57,6 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Kart seçimi kesinleşti (**LoLin v3 / ESP8266**). PlatformIO projesi oluşturma bekleniyor.
-- **Son Güncelleme (2026-12-26):** Hedef kart LoLin v3 (`nodemcuv2`) ve pin eşlemesi güncellendi.
+- **Durum:** PlatformIO iskeleti oluşturuldu (`platformio.ini`, `src/main.cpp`, `include/secrets.example.h`). Wi-Fi STA, WebSocket istemcisi (`/ws/device`), `HEARTBEAT` ve `esp-lock` UART köprüsü (`19200` baud, D5/D6) hazır.
+- **Sıradaki Adım:** Yerel `include/secrets.h` oluşturulup `pio run` ile derleme/kart yüklemesi ve `esp-lock` ile UART testleri yapılacak.
+- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu eklendi.

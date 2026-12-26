@@ -54,7 +54,7 @@ api/
 
 - **Minimal API Düzeni:** Tüm endpoint'leri `Program.cs` içine yığma; `Endpoints/` altında domain bazlı extension metotlarla (`MapDeviceEndpoints`, `MapRfidEndpoints` vb.) grupla.
 - **Ortak Sözleşme:** WebSocket JSON zarfı kök `AGENTS.md` içindeki şemaya birebir uymalıdır. Şema değişirse `firmware/esp-gateway/AGENTS.md` ve `web/AGENTS.md` dosyalarını da güncelle.
-- **Konfigürasyon & Sırlar:** Gizli anahtarlar `appsettings.Development.json` veya ortam değişkenleri (`.env`) ile sağlanır; hassas değerler commit edilmez.
+- **Konfigürasyon, Sırlar & IP Adresleri (PUBLIC REPO):** Tüm gizli anahtarlar (`DEVICE_AUTH_TOKEN`, `JWT_SECRET`), veritabanı bağlantı dizeleri ve sunucu IP/domain bilgileri yalnızca `api/.env` (veya bulut ortam değişkenleri) içinde tutulur; `DotEnvLoader` ile yüklenir. `.env` ve `appsettings.Development.json` ASLA commit edilmez; repo'ya yalnızca sahte değerler içeren `api/.env.example` eklenir.
 - **CORS:** React dashboard (`web/`) geliştirme ve canlı domain'leri için CORS politikası tanımlanır.
 - **Doğrulama:** Değişiklik sonrası `dotnet build` (ve varsa `dotnet test`) çalıştır.
 
@@ -62,5 +62,10 @@ api/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Proje henüz oluşturulmadı (.NET Minimal API scaffold bekleniyor).
-- **Son Güncelleme (2026-12-26):** `AGENTS.md` oluşturuldu.
+- **Durum:** .NET 10 Minimal API iskeleti oluşturuldu (`WiFiLock.Api.csproj`, `Program.cs`, `WebSockets/LockWebSocketHub.cs`, `Endpoints/ApiEndpoints.cs`, `Data/ILockStore.cs`, `Models/DomainModels.cs`).
+- **Mevcut Endpoint'ler:**
+  - `WS /ws/device` (`X-Device-Id`, `X-Device-Token` header doğrulamalı)
+  - `WS /ws/dashboard`
+  - `GET /api/health`, `POST /api/lock/unlock`, `GET/POST/DELETE /api/devices`, `GET/POST/DELETE /api/rfid-cards`, `GET /api/logs`
+- **Sıradaki Adım:** `InMemoryLockStore` yerine EF Core + SQLite/PostgreSQL kalıcı veritabanı ve dashboard kimlik doğrulaması (JWT) eklenecek.
+- **Son Güncelleme (2026-12-26):** .NET 10 Minimal API iskeleti oluşturuldu.

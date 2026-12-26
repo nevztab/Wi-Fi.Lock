@@ -64,11 +64,13 @@
 - **Non-Blocking Döngü:** Solenoid açık kalma süresi, RFID debounce, RSSI örnekleme ve UART okuma işlemleri `millis()` ile non-blocking yürütülür.
 - **Güvenli Açılış (Boot Safety):** Cihaz yeniden başladığında röle pini kilit açmayacak şekilde başlatılmalıdır (GPIO 26 boot sırasında glitch üretmez; yine de `pinMode` öncesi güvenli durum yazılmalıdır).
 - **Zaman Bilinmiyorsa:** `TIME_SYNC` henüz alınmadıysa zaman kısıtlı misafir RFID kartları güvenlik gereği reddedilir (`REASON_TIME_UNSYNCED`).
+- **Sırlar (PUBLIC REPO):** Hotspot SSID/şifresi ve ortama özel ayarlar yalnızca `firmware/esp-lock/.env` dosyasında tutulur (`load_env.py` ile derleme anında yüklenir). `.env` dosyası ASLA commit edilmez; repo'da yalnızca `.env.example` bulunur.
 - **Derleme Kontrolü:** Değişiklik sonrası `pio run` ile derlemenin geçtiğini doğrula.
 
 ---
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Kart seçimi kesinleşti (**NodeMCU-32 v1.3 / ESP32**). PlatformIO projesi oluşturma bekleniyor.
-- **Son Güncelleme (2026-12-26):** Hedef kart NodeMCU-32 v1.3 (`nodemcu-32s`) ve pin eşlemesi güncellendi.
+- **Durum:** PlatformIO iskeleti oluşturuldu (`platformio.ini`, `src/main.cpp`, `include/secrets.example.h`). SoftAP, `esp_wifi_ap_get_sta_list` ile RSSI okuma, MFRC522 RFID okuma, fail-secure röle + otomatik kilitleme (`4000 ms`) ve `Serial2` gateway köprüsü hazır.
+- **Sıradaki Adım:** `SYNC_RULES` (NVS kaydı), `TIME_SYNC` (yerel saat), yetkili MAC moving-average + cooldown ve RFID zaman penceresi doğrulaması implemente edilecek; `pio run` ile doğrulanacak.
+- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu eklendi.
