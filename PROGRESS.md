@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `main` | `web` | Her iki ESP (`esp-gateway` ve `esp-lock`) için canlı telemetri (`rssi`, `freeHeap`, `lockUartAlive`), aktif durum rozeti ve animasyonlu LED flaş deseni rehberini içeren **Hata Kodları & Tanılama** sekmesi (`DiagnosticsTab.tsx`) eklendi. |
 | 2026-12-26 | `feat/esp-lock-rssi-calibration` | `esp-gateway`, `esp-lock` | Her iki ESP tam gerçek zamanlı akışa geçirildi: `esp-gateway` 8 sn heartbeat + WS ping/pong + kayıpsız parçalı UART `SYNC_RULES` gönderimi + GPIO2 LED hata kodları (Wi-Fi/WS/UART); `esp-lock` 1 sn canlı `AP_STATIONS` akışı + kopmada RSSI sıfırlama + `RULES_SYNCED` onayı + GPIO2 LED hata/durum kodları eklendi; her iki karta yüklenip doğrulandı. |
 | 2026-12-26 | `main` | `web` | Manuel senkronizasyon ve yenileme butonları ("Kuralları ESP'ye Senkronize Et", "ESP'den Yenile", "Sunucudan Eşitle") kaldırıldı; tüm ekranlar saf canlı WebSocket akışıyla çalışacak şekilde sadeleştirildi. |
 | 2026-12-26 | `feat/realtime-ws-sync` | `api`, `web` | Tam gerçek zamanlı WebSocket senkronizasyonu eklendi: 5 sn periyotlu `GatewayWatchdogService` (22 sn sessiz kalan ESP'yi anında çevrimdışı düşürüp boş `AP_STATIONS` + `GATEWAY_STATUS` yayınlar), zenginleştirilmiş canlı `ACCESS_EVENT`, çoklu sekme senkronizasyonu (`RULES_UPDATED`, `LOGS_CLEARED`), canlı filtrelemeli `LogsTab` ve sağ üstte canlı noktalı çevrimiçi/çevrimdışı rozetleri. |

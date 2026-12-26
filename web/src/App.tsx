@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient } from './api/client';
 import { DevicesTab } from './components/DevicesTab';
+import { DiagnosticsTab, type GatewayTelemetry } from './components/DiagnosticsTab';
 import { LedTestTab } from './components/LedTestTab';
 import { LockControlTab } from './components/LockControlTab';
 import { LogsTab } from './components/LogsTab';
@@ -15,7 +16,7 @@ import type {
   TestLedState,
 } from './types/protocol';
 
-type ActiveTab = 'lock' | 'devices' | 'rfid' | 'logs' | 'test';
+type ActiveTab = 'lock' | 'devices' | 'rfid' | 'logs' | 'diagnostics' | 'test';
 
 export default function App() {
   const { connected, lastMessage, events, clearEvents } = useLockWebSocket('/ws/dashboard');
@@ -43,6 +44,12 @@ export default function App() {
   const [apStationsUpdatedAt, setApStationsUpdatedAt] = useState<string | null>(null);
   const [rfidCards, setRfidCards] = useState<RfidGuestCard[]>([]);
   const [logs, setLogs] = useState<AccessLogEntry[]>([]);
+  const [telemetry, setTelemetry] = useState<GatewayTelemetry>({
+    rssi: null,
+    freeHeap: null,
+    lockUartAlive: null,
+    lastHeartbeatAt: null,
+  });
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   // İlk yüklemede ve WebSocket her yeniden bağlandığında güncel verileri senkronize et
@@ -52,6 +59,7 @@ export default function App() {
       setGatewayOnline(false);
       setConnectedGateways([]);
       setApStations([]);
+      setTelemetry({ rssi: null, freeHeap: null, lockUartAlive: null, lastHeartbeatAt: null });
       return;
     }
 
@@ -120,13 +128,21 @@ export default function App() {
       }
       if (!online) {
         setApStations([]);
+        setTelemetry({ rssi: null, freeHeap: null, lockUartAlive: null, lastHeartbeatAt: null });
       }
     } else if (lastMessage.type === 'HEARTBEAT') {
+      const p = lastMessage.payload;
       setGatewayOnline(true);
       if (lastMessage.source) {
         const src = lastMessage.source;
         setConnectedGateways((prev) => (prev.includes(src) ? prev : [...prev, src]));
       }
+      setTelemetry({
+        rssi: typeof p.rssi === 'number' ? p.rssi : null,
+        freeHeap: typeof p.freeHeap === 'number' ? p.freeHeap : null,
+        lockUartAlive: typeof p.lockUartAlive === 'boolean' ? p.lockUartAlive : null,
+        lastHeartbeatAt: lastMessage.timestamp ?? new Date().toISOString(),
+      });
     } else if (lastMessage.type === 'AP_STATIONS') {
       const p = lastMessage.payload;
       if (Array.isArray(p.stations)) {
@@ -245,6 +261,12 @@ export default function App() {
           Erişim Logları ({logs.length})
         </button>
         <button
+          className={`tab ${activeTab === 'diagnostics' ? 'active' : ''}`}
+          onClick={() => setActiveTab('diagnostics')}
+        >
+          Hata Kodları &amp; Tanılama
+        </button>
+        <button
           className={`tab ${activeTab === 'test' ? 'active' : ''}`}
           onClick={() => setActiveTab('test')}
         >
@@ -282,6 +304,18 @@ export default function App() {
       {activeTab === 'rfid' && <RfidCardsTab cards={rfidCards} onChanged={setRfidCards} />}
 
       {activeTab === 'logs' && <LogsTab logs={logs} onLogsReplaced={setLogs} />}
+
+      {activeTab === 'diagnostics' && (
+        <DiagnosticsTab
+          gatewayOnline={gatewayOnline}
+          connectedGateways={connectedGateways}
+          telemetry={telemetry}
+          lockState={lockState}
+          activeDeviceCount={activeDeviceCount}
+          activeRfidCount={activeRfidCount}
+          recentLogs={logs}
+        />
+      )}
 
       {activeTab === 'test' && (
         <LedTestTab
