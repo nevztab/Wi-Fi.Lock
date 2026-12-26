@@ -1,0 +1,61 @@
+# ESP #1 (`esp-gateway`) — AI Ajan Rehberi
+
+> **Önce Oku:** Kök [`AGENTS.md`](../../AGENTS.md) ve [`PROGRESS.md`](../../PROGRESS.md) dosyalarını incele.
+
+---
+
+## 1. Modülün Sorumluluğu
+
+`esp-gateway`, sistemin **internet ve bulut köprüsüdür**. Kapı kilidiyle fiziksel olarak doğrudan ilgilenmez; tüm ağ/WebSocket yükünü üstlenir ve `esp-lock` ile haberleşir.
+
+### Temel Görevler
+1. **Wi-Fi Bağlantısı (STA Modu):** Ev/ofis Wi-Fi ağına bağlanır; kopma durumunda otomatik yeniden bağlanma (exponential backoff) uygular.
+2. **Bulut WebSocket İstemcisi:** Buluttaki .NET Minimal API sunucusuna WebSocket (`wss://` veya geliştirme ortamında `ws://`) üzerinden kalıcı bağlantı kurar.
+   - Cihaz kimlik doğrulama (API Key / Device Token header veya ilk handshake mesajı).
+   - Periyodik `HEARTBEAT` gönderimi ve bağlantı kopmasında otomatik reconnect.
+3. **ESP-Arası Köprü (`esp-lock` <-> `api`):**
+   - `esp-lock`'tan gelen erişim olaylarını (`ACCESS_EVENT`), kilit durum değişikliklerini (`LOCK_STATE`) ve telemetriyi bulut API'ye iletir.
+   - Bulut API'den gelen uzaktan kilit açma (`UNLOCK_CMD`), kural/yetki güncellemeleri (`SYNC_RULES`) ve zaman senkronizasyonunu (`TIME_SYNC`) `esp-lock`'a aktarır.
+4. **Zaman Senkronizasyonu (NTP / API):** Güncel zaman bilgisini NTP veya bulut API'den alıp `esp-lock`'a düzenli olarak iletir (misafir RFID zaman kuralları için kritik).
+
+---
+
+## 2. Teknik Yığın
+
+- **Araç:** PlatformIO (`platformio.ini`)
+- **Platform / Kart:** `espressif8266` — **LoLin v3 (NodeMCU v3, `board = nodemcuv2`)**
+- **Framework:** Arduino (C++)
+- **Önerilen Kütüphaneler:**
+  - `ArduinoJson` (JSON serileştirme/ayrıştırma)
+  - `WebSockets` (Links2004/arduinoWebSockets)
+  - `EspSoftwareSerial` (ESP8266 <-> ESP32 UART köprüsü; USB Serial debug'ı serbest tutmak için)
+
+---
+
+## 3. Donanım & Pin Eşlemesi (LoLin v3 — ESP8266)
+
+> **Not:** LoLin v3 (3.3V) ile NodeMCU-32 v1.3 (3.3V) doğrudan bağlanabilir; **GND ortak olmalıdır**.
+
+| İşlev | Kart Etiketi | GPIO | Bağlantı / Not |
+| :--- | :--- | :--- | :--- |
+| `esp-lock` UART TX | D6 | GPIO 12 | NodeMCU-32 `RX2 (GPIO 16)` pinine bağlanır |
+| `esp-lock` UART RX | D5 | GPIO 14 | NodeMCU-32 `TX2 (GPIO 17)` pinine bağlanır |
+| Ortak Toprak | GND | — | NodeMCU-32 `GND` ile ortak |
+| Durum LED'i | D4 (Dahili) | GPIO 2 | Aktif LOW — Wi-Fi / WS bağlantı durumu |
+
+---
+
+## 4. Geliştirme Kuralları
+
+- **Blocking Kod Yazma:** `delay()` yerine `millis()` tabanlı non-blocking zamanlayıcılar kullan; WebSocket `loop()` çağrısı ve ESP8266 watchdog'u kesintiye uğramamalı.
+- **RAM Yönetimi (ESP8266):** ESP8266 sınırlı heap'e (~80 KB) sahiptir; `String` parçalanmasından (fragmentation) kaçın, sabit boyutlu buffer ve `JsonDocument` kullan. TLS (`wss://`) kullanılırsa BearSSL bellek bütçesine dikkat et.
+- **Sırlar:** Wi-Fi bilgileri ve WebSocket cihaz token'ı `include/secrets.h` içinde tutulur (`.gitignore`'da). Repo'ya yalnızca `include/secrets.example.h` eklenir.
+- **Protokol Dayanıklılığı:** `esp-lock` ile haberleşmede satır sonu (`\n`) ile ayrılmış JSON mesajları kullan (baud: `9600` veya `19200` — SoftwareSerial için kararlı hız); bozuk/eksik satırları güvenle düşür ve logla.
+- **Derleme Kontrolü:** Değişiklik sonrası `pio run` ile derlemenin geçtiğini doğrula.
+
+---
+
+## 5. Mevcut Durum & Son Değişiklikler
+
+- **Durum:** Kart seçimi kesinleşti (**LoLin v3 / ESP8266**). PlatformIO projesi oluşturma bekleniyor.
+- **Son Güncelleme (2026-12-26):** Hedef kart LoLin v3 (`nodemcuv2`) ve pin eşlemesi güncellendi.
