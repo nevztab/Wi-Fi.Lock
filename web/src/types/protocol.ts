@@ -1,6 +1,7 @@
 export type WsMessageType =
   | 'HEARTBEAT'
   | 'UNLOCK_CMD'
+  | 'LOCK_CMD'
   | 'LOCK_STATE'
   | 'ACCESS_EVENT'
   | 'SYNC_RULES'
@@ -20,6 +21,33 @@ export interface LiveWsEvent {
   id: number;
   receivedAt: string;
   envelope: WsEnvelope;
+}
+
+export interface LockStateSnapshot {
+  state: 'LOCKED' | 'UNLOCKED';
+  reason: string;
+  updatedBy: string;
+  updatedAtUtc: string | null;
+  durationMs: number | null;
+  confirmedByDevice: boolean;
+}
+
+export interface LockStatusResponse {
+  gatewayConnected: boolean;
+  connectedGateways: string[];
+  lock: LockStateSnapshot;
+  activeDeviceCount: number;
+  totalDeviceCount: number;
+  activeRfidCardCount: number;
+  totalRfidCardCount: number;
+  utcTime: string;
+}
+
+export interface LockActionResponse {
+  queued: boolean;
+  lock: LockStateSnapshot;
+  log: AccessLogEntry;
+  message: string;
 }
 
 export interface TestLedState {
@@ -53,6 +81,13 @@ export interface AuthorizedDevice {
   createdAtUtc: string;
 }
 
+export interface DevicePayload {
+  name: string;
+  macAddress: string;
+  rssiThreshold: number;
+  isActive?: boolean;
+}
+
 export interface RfidGuestCard {
   id: number;
   guestName: string;
@@ -60,13 +95,24 @@ export interface RfidGuestCard {
   allowedDaysMask: number; // Bitmask: Pazartesi=1 ... Pazar=64
   startTimeLocal: string;  // "08:00"
   endTimeLocal: string;    // "10:00"
+  expiresAtUtc: string | null;
   isActive: boolean;
   createdAtUtc: string;
 }
 
+export interface RfidCardPayload {
+  guestName: string;
+  cardUid: string;
+  allowedDaysMask: number;
+  startTimeLocal: string;
+  endTimeLocal: string;
+  expiresAtUtc: string | null;
+  isActive?: boolean;
+}
+
 export interface AccessLogEntry {
   id: number;
-  method: 'WIFI_PROXIMITY' | 'RFID' | 'REMOTE';
+  method: 'WIFI_PROXIMITY' | 'RFID' | 'REMOTE' | string;
   identifier: string;
   rssi?: number | null;
   granted: boolean;

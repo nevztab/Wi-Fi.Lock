@@ -71,6 +71,11 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** PlatformIO iskeleti oluşturuldu (`platformio.ini`, `src/main.cpp`, `include/secrets.example.h`). SoftAP, `esp_wifi_ap_get_sta_list` ile RSSI okuma, MFRC522 RFID okuma, fail-secure röle + otomatik kilitleme (`4000 ms`) ve `Serial2` gateway köprüsü hazır.
-- **Sıradaki Adım:** `SYNC_RULES` (NVS kaydı), `TIME_SYNC` (yerel saat), yetkili MAC moving-average + cooldown ve RFID zaman penceresi doğrulaması implemente edilecek; `pio run` ile doğrulanacak.
-- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu eklendi.
+- **Durum:** Tam kilit yönetimi protokolü `src/main.cpp` içine implemente edildi, NodeMCU-32 v1.3'e yüklendi ve canlı **Web ↔ Bulut API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle** uçtan uca testi başarıyla geçti.
+  - `UNLOCK_CMD` (`durationMs` 1000–10000 ms + otomatik kilitleme) ve `LOCK_CMD` (anında kilitleme) + `LOCK_STATE` (`confirmedByDevice: true`) onayı.
+  - `SYNC_RULES` (NVS `Preferences` kalıcı önbelleği) ve `TIME_SYNC` (yerel UTC+3 saat hesaplaması).
+  - SoftAP bağlı cihaz MAC + RSSI eşiği + 10 sn cooldown ile otomatik kilit açma ve `ACCESS_EVENT` bildirimi.
+  - MFRC522 RFID kart UID + `expiresAtUtc` + gün bitmask + saat aralığı doğrulaması.
+  - Dahili mavi LED (`GPIO 2`) röle durumunu (`GPIO 26`) aynalar.
+- **Sıradaki Adım:** Gerçek kapı prototipinde telefonla SoftAP RSSI eşik kalibrasyonu ve fiziksel MFRC522 RFID kart + zaman penceresi saha testleri yapılacak.
+- **Son Güncelleme (2026-12-26):** Tam `esp-lock` protokolü eklendi ve `pio run` ile derlendi.

@@ -60,9 +60,11 @@ web/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** React 19 + Vite 6 + TypeScript üzerinde tarayıcı HTTP Basic Auth (`vite.config.ts` — `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` yalnızca sunucu tarafında `.env`'den okunur, istemci paketine gömülmez) ve canlı WebSocket **ESP LED Test Paneli (`/test`)** eklendi.
-- **Özellikler:**
-  - Vite dev/preview proxy (`/test`, `/api`, `/ws` → `API_PROXY_TARGET`), aynı origin üzerinden tarayıcı Basic Auth uyumlu.
-  - Canlı LED durum göstergesi (`TEST_LED_STATE`), Aç/Kapat/Toggle butonları, bağlı `ESP-Gateway` listesi (`GATEWAY_STATUS`) ve canlı WebSocket mesaj akışı.
-- **Sıradaki Adım:** `npm install && npm run dev` ile uçtan uca LED testi; ardından cihaz/RFID zaman kuralı yönetim formları eklenecek.
-- **Son Güncelleme (2026-12-26):** HTTP Basic Auth ve canlı ESP LED test paneli eklendi (`feat/api-web-led-test`).
+- **Durum:** React 19 + Vite 6 + TypeScript üzerinde 5 sekmeli tam kilit yönetim paneli (`Kilit Yönetimi`, `Wi-Fi Cihazları`, `Misafir RFID`, `Erişim Logları`, `LED Test`) ve HTTP Basic Auth (yerelde `vite.config.ts`, Cloudflare Pages'te `functions/_middleware.ts`) tamamlandı.
+- **Bileşenler (`src/components/`):**
+  - `LockControlTab.tsx` — Canlı `LOCKED/UNLOCKED` durumu, süre seçmeli uzaktan kilit açma, hemen kilitleme, kuralları ESP'ye senkronize etme ve son canlı erişim olayları.
+  - `DevicesTab.tsx` — Yetkili Wi-Fi cihazı ekleme, düzenleme, aktif/pasif toggle, RSSI eşiği ayarlama ve silme.
+  - `RfidCardsTab.tsx` — Misafir RFID kartı, gün bitmask seçici (`Her Gün`, `Hafta İçi`, `Hafta Sonu` kısayolları), saat aralığı, opsiyonel bitiş tarihi, düzenleme, toggle ve silme.
+  - `LogsTab.tsx` — Yöntem, sonuç ve metin aramasıyla log filtreleme, yenileme ve temizleme.
+  - `LedTestTab.tsx` — İzole `/test` ESP LED kontrolü ve canlı WebSocket akışı.
+- **Son Güncelleme (2026-12-26):** Tam kilit yönetim paneli bileşenleri eklendi (`feat/api-web-lock-management`).

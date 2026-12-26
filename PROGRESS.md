@@ -6,7 +6,7 @@
 
 ## Mevcut Proje Aşaması
 
-- **Aşama:** `1 — Monorepo İskeleti Hazır (Feature Branch Geliştirmesine Açık)`
+- **Aşama:** `2 — Uçtan Uca Kilit Kontrolü Çalışıyor (Web ↔ API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle)`
 - **Son Güncelleme:** `2026-12-26`
 
 ---
@@ -15,11 +15,11 @@
 
 | Modül | Dizin | Durum | Son Güncelleyen / Branch | Sıradaki Adım |
 | :--- | :--- | :--- | :--- | :--- |
-| Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Ekip feature branch'leri açabilir |
-| ESP #1 (Gateway) | `firmware/esp-gateway/` | Canlı WSS + LED Testi Geçti (LoLin v3) | `feat/api-web-led-test` | `esp-lock` ile UART köprüsü testi |
-| ESP #2 (Lock Controller) | `firmware/esp-lock/` | İskelet Hazır (NodeMCU-32 v1.3 / ESP32) | `main` | `SYNC_RULES` NVS + zaman penceresi + RSSI eşleştirme |
-| Backend API | `api/` | `/test` LED API + HTTP Basic Auth Eklendi (.NET 10) | `feat/api-web-led-test` | Canlı ESP LED testi, sonra EF Core & JWT |
-| Web Dashboard | `web/` | HTTP Basic Auth + Canlı LED Test Paneli Eklendi | `feat/api-web-led-test` | `npm install && npm run dev` ile test |
+| Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Saha kalibrasyonu & sonraki feature branch'ler |
+| ESP #1 (Gateway) | `firmware/esp-gateway/` | Canlı WSS + LED + UART Köprüsü Çalışıyor (LoLin v3) | `main` | Uzun süreli bağlantı kararlılık testi |
+| ESP #2 (Lock Controller) | `firmware/esp-lock/` | Canlı UART + Röle Uçtan Uca Testi Geçti (NodeMCU-32) | `main` | RSSI kalibrasyonu & fiziksel RFID kart testi |
+| Backend API | `api/` | Tam Kilit Yönetimi API + Kalıcı JSON Depo (.NET 10) | `main` | İleride EF Core & JWT geçişi |
+| Web Dashboard | `web/` | 5 Sekmeli Kilit Yönetim Paneli (React 19 + CF Pages) | `main` | Canlı RFID & RSSI senaryo testleri |
 
 ---
 
@@ -31,9 +31,11 @@
 - [x] PlatformIO ile `firmware/esp-lock` (NodeMCU-32 v1.3) projesinin oluşturulması
 - [x] `web/` altında React web dashboard projesinin oluşturulması
 - [x] `api/` altında .NET 10 Minimal API projesinin oluşturulması ve `dotnet build` doğrulaması
-- [ ] `esp-lock` yerel kural önbelleği (`SYNC_RULES`), `TIME_SYNC` ve RFID saat aralığı kontrolü
-- [ ] `api/` EF Core veritabanı kalıcılığı ve dashboard kimlik doğrulaması
-- [ ] `web/` cihaz ve misafir RFID zaman kuralı yönetim formları
+- [x] `esp-lock` yerel kural önbelleği (`SYNC_RULES`), `TIME_SYNC` ve RFID saat aralığı kontrolü
+- [x] `web/` cihaz ve misafir RFID zaman kuralı yönetim formları
+- [x] Uçtan uca canlı Web ↔ Bulut API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle testi
+- [ ] Fiziksel MFRC522 RFID kart + zaman penceresi ve telefon SoftAP RSSI eşik kalibrasyonu
+- [ ] `api/` EF Core veritabanı kalıcılığı ve dashboard JWT kimlik doğrulaması
 
 ---
 
@@ -41,6 +43,8 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `feat/api-web-lock-management` | `esp-lock` | NodeMCU-32 v1.3 `src/main.cpp` içine `UNLOCK_CMD` (`durationMs` + otomatik kilitleme), `LOCK_CMD`, `SYNC_RULES` (NVS `Preferences` kalıcı önbelleği), `TIME_SYNC`, yetkili Wi-Fi MAC/RSSI + cooldown, MFRC522 RFID gün/saat/son kullanma kontrolü ve `GPIO 2` LED aynalaması eklendi; `pio run -t upload` ile canlı Web ↔ API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle testi başarıyla doğrulandı. |
+| 2026-12-26 | `feat/api-web-lock-management` | `api`, `web` | Web'den tam kilit yönetimi eklendi: `GET /api/lock/status`, `POST /api/lock/unlock` (`durationMs`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync`, Wi-Fi cihazları ve misafir RFID kartları için tam CRUD (`POST/PUT/PATCH toggle/DELETE`) + doğrulama, filtrelenebilir/temizlenebilir loglar, `JsonFileLockStore` kalıcı depolama ve 5 sekmeli React yönetim paneli (`Kilit Yönetimi`, `Wi-Fi Cihazları`, `Misafir RFID`, `Erişim Logları`, `LED Test`). |
 | 2026-12-26 | `feat/api-web-led-test` | `esp-gateway` | LoLin v3 `src/main.cpp` içine `TEST_LED_CMD` (GPIO2 aktif LOW), `TEST_LED_STATE` (`confirmedByDevice: true`) ve WS hata logları eklendi; `pio run -t upload` ile canlı Web ↔ API (WSS) ↔ LoLin v3 LED testi başarıyla doğrulandı. |
 | 2026-12-26 | `feat/api-web-led-test` | `api`, `web`, `deploy` | İzole `/test` LED kontrol API'leri (`/test`, `/test/status`, `/test/led`, `/test/led/toggle`, `/test/ws`), canlı WebSocket LED test paneli, hem API hem Web (Vite + Cloudflare Pages Functions) için `.env` tabanlı HTTP Basic Auth, `api/Dockerfile`, `deploy/docker-compose.yml` ve GitHub Actions otomatik Docker dağıtım akışı eklendi. `TEST_LED_CMD` / `TEST_LED_STATE` protokol sözleşmesi `esp-gateway/AGENTS.md` içine not edildi. |
 | 2026-12-26 | `main` | `security` | Public repo güvenliği uygulandı: Tüm şifre, token, API key ve IP adresleri yalnızca `.env` dosyalarında tutulacak şekilde `.gitignore`, tüm `AGENTS.md` dosyaları, `api/` (`DotEnvLoader` + `.env.example`) ve `firmware/*` (`load_env.py` + `.env.example`) güncellendi. |

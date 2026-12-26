@@ -62,13 +62,16 @@ api/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** .NET 10 Minimal API + HTTP Basic Auth (`Middleware/BasicAuthMiddleware.cs`) + izole `/test` ESP LED test uçları (`Endpoints/TestEndpoints.cs`) eklendi.
+- **Durum:** .NET 10 Minimal API + HTTP Basic Auth + `JsonFileLockStore` kalıcı depolama (`DATA_FILE_PATH`, varsayılan `data/wifilock-store.json`) + tam kilit yönetimi uçları tamamlandı.
 - **Kimlik Doğrulama (`.env`):**
   - `/ws/device` → `X-Device-Id` + `X-Device-Token` (`DEVICE_AUTH_TOKEN`)
   - Diğer tüm uçlar (`/test*`, `/api*`, `/ws/dashboard`) → Tarayıcı HTTP Basic Auth (`BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` — `.env` tanımlı değilse fail-closed `503`).
 - **Mevcut Endpoint'ler:**
-  - **Test Dizini (`/test`):** `GET /test` (API test konsolu), `GET /test/status`, `GET /test/led`, `POST /test/led`, `POST /test/led/toggle`, `WS /test/ws`
-  - **Ana API (`/api`):** `WS /ws/device`, `WS /ws/dashboard`, `GET /api/health`, `POST /api/lock/unlock`, `GET/POST/DELETE /api/devices`, `GET/POST/DELETE /api/rfid-cards`, `GET /api/logs`
-- **Yeni WebSocket Mesajları:** `TEST_LED_CMD` (API → ESP), `TEST_LED_STATE` (ESP ↔ API → Dashboard), `GATEWAY_STATUS` (API → Dashboard)
-- **Sıradaki Adım:** ESP LED uçtan uca test edildikten sonra `InMemoryLockStore` yerine EF Core + SQLite/PostgreSQL kalıcı veritabanı eklenecek.
-- **Son Güncelleme (2026-12-26):** HTTP Basic Auth ve `/test` ESP LED test API'leri eklendi (`feat/api-web-led-test`).
+  - **Kilit Yönetimi (`/api/lock/*`):** `GET /api/lock/status`, `POST /api/lock/unlock` (`{ durationMs, reason }`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync` (`TIME_SYNC` + `SYNC_RULES`)
+  - **Yetkili Wi-Fi Cihazları (`/api/devices`):** `GET`, `POST`, `PUT /{id}`, `PATCH /{id}/toggle`, `DELETE /{id}` (her değişiklikte otomatik `SYNC_RULES`)
+  - **Misafir RFID Kartları (`/api/rfid-cards`):** `GET`, `POST`, `PUT /{id}`, `PATCH /{id}/toggle`, `DELETE /{id}` (her değişiklikte otomatik `SYNC_RULES`)
+  - **Erişim Logları (`/api/logs`):** `GET ?take=&method=&granted=&q=`, `DELETE`
+  - **Test Dizini (`/test`):** `GET /test`, `GET /test/status`, `GET /test/led`, `POST /test/led`, `POST /test/led/toggle`, `WS /test/ws`
+  - **WebSocket:** `WS /ws/device`, `WS /ws/dashboard`, `WS /test/ws`
+- **WebSocket Mesajları:** `HEARTBEAT`, `UNLOCK_CMD`, `LOCK_CMD`, `LOCK_STATE`, `ACCESS_EVENT`, `SYNC_RULES`, `TIME_SYNC`, `GATEWAY_STATUS`, `TEST_LED_CMD`, `TEST_LED_STATE`
+- **Son Güncelleme (2026-12-26):** Tam kilit yönetimi API'leri ve kalıcı JSON depo eklendi (`feat/api-web-lock-management`).
