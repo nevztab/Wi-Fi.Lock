@@ -45,6 +45,27 @@ WebSocketsClient webSocket;
 
 String uartBuffer;
 unsigned long lastHeartbeatMs = 0;
+bool testLedOn = false;
+
+void applyLedState(bool on) {
+  testLedOn = on;
+  // LoLin v3 dahili LED (GPIO2) aktif LOW: LOW = yanık, HIGH = sönük
+  digitalWrite(PIN_STATUS_LED, testLedOn ? LOW : HIGH);
+}
+
+void sendTestLedState() {
+  JsonDocument doc;
+  doc["type"] = "TEST_LED_STATE";
+  doc["source"] = DEVICE_ID;
+  JsonObject payload = doc["payload"].to<JsonObject>();
+  payload["on"] = testLedOn;
+  payload["confirmedByDevice"] = true;
+
+  String out;
+  serializeJson(doc, out);
+  webSocket.sendTXT(out);
+  Serial.printf("[LED->WS] %s\n", out.c_str());
+}
 
 void sendHeartbeat() {
   JsonDocument doc;
@@ -59,24 +80,46 @@ void sendHeartbeat() {
   webSocket.sendTXT(out);
 }
 
+void handleIncomingWsText(uint8_t* payload, size_t length) {
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, payload, length);
+  if (!err) {
+    const char* type = doc["type"] | "";
+    if (strcmp(type, "TEST_LED_CMD") == 0) {
+      bool targetOn = doc["payload"]["on"] | false;
+      applyLedState(targetOn);
+      Serial.printf("[WS->LED] TEST_LED_CMD -> %s\n", testLedOn ? "ON" : "OFF");
+      sendTestLedState();
+      return;
+    }
+  }
+
+  // Diğer tüm komutları (UNLOCK_CMD, SYNC_RULES, TIME_SYNC vb.) esp-lock'a UART ile aktar
+  Serial.printf("[WS->LOCK] %.*s\n", (int)length, payload);
+  lockSerial.write(payload, length);
+  lockSerial.write('\n');
+}
+
 void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
-      Serial.println(F("[WS] Bağlantı kesildi"));
-      digitalWrite(PIN_STATUS_LED, HIGH);
+      if (payload && length > 0) {
+        Serial.printf("[WS] Bağlantı kesildi (%.*s)\n", (int)length, payload);
+      } else {
+        Serial.println(F("[WS] Bağlantı kesildi (sunucuya erişilemedi / TLS hatası)"));
+      }
+      break;
+    case WStype_ERROR:
+      Serial.printf("[WS] Hata: %.*s\n", (int)length, payload);
       break;
     case WStype_CONNECTED:
       Serial.printf("[WS] Bağlandı: %s\n", payload);
-      digitalWrite(PIN_STATUS_LED, LOW);
       sendHeartbeat();
+      sendTestLedState();
       break;
-    case WStype_TEXT: {
-      // Bulut API'den gelen JSON komutu doğrudan esp-lock'a (satır sonu ile) ilet
-      Serial.printf("[WS->LOCK] %.*s\n", (int)length, payload);
-      lockSerial.write(payload, length);
-      lockSerial.write('\n');
+    case WStype_TEXT:
+      handleIncomingWsText(payload, length);
       break;
-    }
     default:
       break;
   }
@@ -103,7 +146,7 @@ void handleLockUart() {
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_STATUS_LED, OUTPUT);
-  digitalWrite(PIN_STATUS_LED, HIGH); // Başlangıçta sönük (Aktif LOW)
+  applyLedState(false); // Başlangıçta sönük (Aktif LOW)
 
   lockSerial.begin(LOCK_UART_BAUD);
   Serial.println(F("\n[Wi-Fi.Lock] esp-gateway (LoLin v3) başlatılıyor..."));
@@ -119,7 +162,26 @@ void setup() {
   Serial.println();
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("[WiFi] Bağlandı, IP: %s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("[WiFi] Bağlandı, IP: %s | FreeHeap: %u\n",
+                  WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
+    IPAddress resolvedIp;
+    if (WiFi.hostByName(WS_HOST, resolvedIp)) {
+      Serial.printf("[DNS] %s -> %s\n", WS_HOST, resolvedIp.toString().c_str());
+    } else {
+      Serial.printf("[DNS] %s çözümlenemedi!\n", WS_HOST);
+    }
+#if WS_USE_SSL
+    BearSSL::WiFiClientSecure probe;
+    probe.setInsecure();
+    if (probe.connect(WS_HOST, WS_PORT)) {
+      Serial.println(F("[TLS] Probe bağlantısı başarılı!"));
+      probe.stop();
+    } else {
+      char errBuf[128];
+      int errCode = probe.getLastSSLError(errBuf, sizeof(errBuf));
+      Serial.printf("[TLS] Probe başarısız (code=%d): %s\n", errCode, errBuf);
+    }
+#endif
   } else {
     Serial.println(F("[WiFi] İlk bağlantıda zaman aşımı, arka planda denenecek."));
   }
