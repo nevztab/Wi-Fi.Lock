@@ -62,10 +62,13 @@ api/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** .NET 10 Minimal API iskeleti oluşturuldu (`WiFiLock.Api.csproj`, `Program.cs`, `WebSockets/LockWebSocketHub.cs`, `Endpoints/ApiEndpoints.cs`, `Data/ILockStore.cs`, `Models/DomainModels.cs`).
+- **Durum:** .NET 10 Minimal API + HTTP Basic Auth (`Middleware/BasicAuthMiddleware.cs`) + izole `/test` ESP LED test uçları (`Endpoints/TestEndpoints.cs`) eklendi.
+- **Kimlik Doğrulama (`.env`):**
+  - `/ws/device` → `X-Device-Id` + `X-Device-Token` (`DEVICE_AUTH_TOKEN`)
+  - Diğer tüm uçlar (`/test*`, `/api*`, `/ws/dashboard`) → Tarayıcı HTTP Basic Auth (`BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` — `.env` tanımlı değilse fail-closed `503`).
 - **Mevcut Endpoint'ler:**
-  - `WS /ws/device` (`X-Device-Id`, `X-Device-Token` header doğrulamalı)
-  - `WS /ws/dashboard`
-  - `GET /api/health`, `POST /api/lock/unlock`, `GET/POST/DELETE /api/devices`, `GET/POST/DELETE /api/rfid-cards`, `GET /api/logs`
-- **Sıradaki Adım:** `InMemoryLockStore` yerine EF Core + SQLite/PostgreSQL kalıcı veritabanı ve dashboard kimlik doğrulaması (JWT) eklenecek.
-- **Son Güncelleme (2026-12-26):** .NET 10 Minimal API iskeleti oluşturuldu.
+  - **Test Dizini (`/test`):** `GET /test` (API test konsolu), `GET /test/status`, `GET /test/led`, `POST /test/led`, `POST /test/led/toggle`, `WS /test/ws`
+  - **Ana API (`/api`):** `WS /ws/device`, `WS /ws/dashboard`, `GET /api/health`, `POST /api/lock/unlock`, `GET/POST/DELETE /api/devices`, `GET/POST/DELETE /api/rfid-cards`, `GET /api/logs`
+- **Yeni WebSocket Mesajları:** `TEST_LED_CMD` (API → ESP), `TEST_LED_STATE` (ESP ↔ API → Dashboard), `GATEWAY_STATUS` (API → Dashboard)
+- **Sıradaki Adım:** ESP LED uçtan uca test edildikten sonra `InMemoryLockStore` yerine EF Core + SQLite/PostgreSQL kalıcı veritabanı eklenecek.
+- **Son Güncelleme (2026-12-26):** HTTP Basic Auth ve `/test` ESP LED test API'leri eklendi (`feat/api-web-led-test`).

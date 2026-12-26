@@ -1,6 +1,7 @@
 using WiFiLock.Api.Config;
 using WiFiLock.Api.Data;
 using WiFiLock.Api.Endpoints;
+using WiFiLock.Api.Middleware;
 using WiFiLock.Api.WebSockets;
 
 // Yerel geliştirmede api/.env dosyasını yükle (.env asla git'e eklenmez)
@@ -16,7 +17,8 @@ builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy =>
         policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
-              .AllowAnyMethod());
+              .AllowAnyMethod()
+              .AllowCredentials());
 });
 
 builder.Services.AddSingleton<ILockStore, InMemoryLockStore>();
@@ -25,6 +27,8 @@ builder.Services.AddSingleton<LockWebSocketHub>();
 var app = builder.Build();
 
 app.UseCors();
+// Tarayıcı HTTP Basic Auth koruması (/ws/device hariç — o X-Device-Token kullanır)
+app.UseMiddleware<BasicAuthMiddleware>();
 app.UseWebSockets(new WebSocketOptions
 {
     KeepAliveInterval = TimeSpan.FromSeconds(30)
@@ -70,6 +74,23 @@ app.Map("/ws/dashboard", async (HttpContext ctx, LockWebSocketHub hub) =>
     await hub.HandleDashboardSocketAsync(ws, ctx.RequestAborted);
 });
 
+// WebSocket: İzole Test Paneli bağlantısı (/test/ws)
+app.Map("/test/ws", async (HttpContext ctx, LockWebSocketHub hub) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    await hub.HandleDashboardSocketAsync(ws, ctx.RequestAborted);
+});
+
+// Kök istekleri API Test Arayüzüne yönlendir
+app.MapGet("/", () => Results.Redirect("/test"));
+
 app.MapWiFiLockEndpoints();
+app.MapTestEndpoints();
 
 app.Run();

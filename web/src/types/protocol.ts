@@ -4,13 +4,44 @@ export type WsMessageType =
   | 'LOCK_STATE'
   | 'ACCESS_EVENT'
   | 'SYNC_RULES'
-  | 'TIME_SYNC';
+  | 'TIME_SYNC'
+  | 'TEST_LED_CMD'
+  | 'TEST_LED_STATE'
+  | 'GATEWAY_STATUS';
 
 export interface WsEnvelope<T = Record<string, unknown>> {
   type: WsMessageType;
   timestamp?: string;
   source?: string;
   payload: T;
+}
+
+export interface LiveWsEvent {
+  id: number;
+  receivedAt: string;
+  envelope: WsEnvelope;
+}
+
+export interface TestLedState {
+  isOn: boolean;
+  confirmedByDevice: boolean;
+  updatedBy: string;
+  updatedAtUtc: string | null;
+}
+
+export interface TestStatusResponse {
+  status: string;
+  gatewayConnected: boolean;
+  connectedGateways: string[];
+  led: TestLedState;
+  utcTime: string;
+}
+
+export interface TestLedCommandResponse {
+  deliveredToGateway: boolean;
+  gatewayConnected: boolean;
+  led: TestLedState;
+  message: string;
 }
 
 export interface AuthorizedDevice {

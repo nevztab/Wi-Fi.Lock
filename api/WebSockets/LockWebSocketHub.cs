@@ -6,13 +6,32 @@ using WiFiLock.Api.Data;
 
 namespace WiFiLock.Api.WebSockets;
 
+public sealed record TestLedSnapshot(
+    bool IsOn,
+    bool ConfirmedByDevice,
+    string UpdatedBy,
+    DateTime? UpdatedAtUtc
+);
+
 public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WebSocket> _devices = new();
     private readonly ConcurrentDictionary<string, WebSocket> _dashboards = new();
+    private readonly object _ledSync = new();
+    private TestLedSnapshot _ledState = new(false, false, "init", null);
 
     public bool HasConnectedGateway => _devices.Values.Any(s => s.State == WebSocketState.Open);
+
+    public IReadOnlyList<string> ConnectedGateways =>
+        _devices.Where(kv => kv.Value.State == WebSocketState.Open)
+                .Select(kv => kv.Key)
+                .ToList();
+
+    public TestLedSnapshot CurrentLedState
+    {
+        get { lock (_ledSync) return _ledState; }
+    }
 
     public async Task HandleDeviceSocketAsync(string deviceId, WebSocket socket, CancellationToken ct)
     {
@@ -21,6 +40,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 
         await SendTimeSyncAsync(socket, ct);
         await SendRulesSyncAsync(socket, ct);
+        await BroadcastGatewayStatusAsync(deviceId, true, ct);
 
         try
         {
@@ -28,6 +48,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             {
                 logger.LogInformation("[DEVICE->{DeviceId}] {Message}", deviceId, message);
                 TryRecordAccessEvent(message);
+                TryUpdateLedStateFromDevice(deviceId, message);
                 await BroadcastToDashboardsAsync(message, ct);
             }, ct);
         }
@@ -35,6 +56,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         {
             _devices.TryRemove(deviceId, out _);
             logger.LogInformation("ESP-Gateway ayrıldı: {DeviceId}", deviceId);
+            await BroadcastGatewayStatusAsync(deviceId, false, CancellationToken.None);
         }
     }
 
@@ -43,6 +65,10 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         var clientId = Guid.NewGuid().ToString("N");
         _dashboards[clientId] = socket;
         logger.LogInformation("Dashboard istemcisi bağlandı: {ClientId}", clientId);
+
+        // Yeni bağlanan panele anlık gateway ve test LED durumunu hemen gönder
+        await SendGatewayStatusSnapshotAsync(socket, ct);
+        await SendLedStateSnapshotAsync(socket, ct);
 
         try
         {
@@ -72,6 +98,35 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         var sent = await SendToDevicesAsync(json, ct);
         store.AddLog("REMOTE", "dashboard", null, sent, sent ? "REMOTE_UNLOCK_SENT" : "GATEWAY_OFFLINE");
         return sent;
+    }
+
+    public async Task<(bool DeliveredToGateway, TestLedSnapshot State)> SendTestLedCommandAsync(
+        bool on,
+        string requestedBy,
+        CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var cmdEnvelope = new
+        {
+            type = "TEST_LED_CMD",
+            timestamp = now,
+            source = "api",
+            payload = new { on, requestedBy }
+        };
+
+        var delivered = await SendToDevicesAsync(JsonSerializer.Serialize(cmdEnvelope, JsonOptions), ct);
+
+        TestLedSnapshot snapshot;
+        lock (_ledSync)
+        {
+            _ledState = new TestLedSnapshot(on, false, requestedBy, now);
+            snapshot = _ledState;
+        }
+
+        var stateEnvelope = BuildLedStateEnvelope(snapshot, delivered);
+        await BroadcastToDashboardsAsync(stateEnvelope, ct);
+
+        return (delivered, snapshot);
     }
 
     public async Task BroadcastRulesToDevicesAsync(CancellationToken ct)
@@ -114,13 +169,80 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         await SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
+    private Task BroadcastGatewayStatusAsync(string deviceId, bool connected, CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "GATEWAY_STATUS",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                gatewayConnected = HasConnectedGateway,
+                deviceId,
+                eventType = connected ? "CONNECTED" : "DISCONNECTED",
+                connectedGateways = ConnectedGateways
+            }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private Task SendGatewayStatusSnapshotAsync(WebSocket socket, CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "GATEWAY_STATUS",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                gatewayConnected = HasConnectedGateway,
+                eventType = "SNAPSHOT",
+                connectedGateways = ConnectedGateways
+            }
+        };
+        return SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private Task SendLedStateSnapshotAsync(WebSocket socket, CancellationToken ct)
+    {
+        var json = BuildLedStateEnvelope(CurrentLedState, HasConnectedGateway);
+        return SendTextAsync(socket, json, ct);
+    }
+
+    private static string BuildLedStateEnvelope(TestLedSnapshot snapshot, bool deliveredToGateway)
+    {
+        var envelope = new
+        {
+            type = "TEST_LED_STATE",
+            timestamp = snapshot.UpdatedAtUtc ?? DateTime.UtcNow,
+            source = snapshot.ConfirmedByDevice ? snapshot.UpdatedBy : "api",
+            payload = new
+            {
+                on = snapshot.IsOn,
+                confirmedByDevice = snapshot.ConfirmedByDevice,
+                deliveredToGateway,
+                updatedBy = snapshot.UpdatedBy,
+                updatedAtUtc = snapshot.UpdatedAtUtc
+            }
+        };
+        return JsonSerializer.Serialize(envelope, JsonOptions);
+    }
+
     private async Task<bool> SendToDevicesAsync(string json, CancellationToken ct)
     {
         var anySent = false;
         foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
         {
-            await SendTextAsync(socket, json, ct);
-            anySent = true;
+            try
+            {
+                await SendTextAsync(socket, json, ct);
+                anySent = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Cihaz WebSocket gönderim hatası");
+            }
         }
         return anySent;
     }
@@ -129,7 +251,42 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     {
         foreach (var socket in _dashboards.Values.Where(s => s.State == WebSocketState.Open))
         {
-            await SendTextAsync(socket, json, ct);
+            try
+            {
+                await SendTextAsync(socket, json, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Dashboard WebSocket gönderim hatası");
+            }
+        }
+    }
+
+    private void TryUpdateLedStateFromDevice(string deviceId, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("type", out var typeProp) ||
+                typeProp.GetString() != "TEST_LED_STATE" ||
+                !doc.RootElement.TryGetProperty("payload", out var payload))
+            {
+                return;
+            }
+
+            if (payload.TryGetProperty("on", out var onProp) &&
+                (onProp.ValueKind == JsonValueKind.True || onProp.ValueKind == JsonValueKind.False))
+            {
+                var isOn = onProp.GetBoolean();
+                lock (_ledSync)
+                {
+                    _ledState = new TestLedSnapshot(isOn, true, deviceId, DateTime.UtcNow);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Geçersiz JSON yoksayılır
         }
     }
 

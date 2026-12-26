@@ -58,5 +58,10 @@
 ## 5. Mevcut Durum & Son Değişiklikler
 
 - **Durum:** PlatformIO iskeleti oluşturuldu (`platformio.ini`, `src/main.cpp`, `include/secrets.example.h`). Wi-Fi STA, WebSocket istemcisi (`/ws/device`), `HEARTBEAT` ve `esp-lock` UART köprüsü (`19200` baud, D5/D6) hazır.
-- **Sıradaki Adım:** Yerel `include/secrets.h` oluşturulup `pio run` ile derleme/kart yüklemesi ve `esp-lock` ile UART testleri yapılacak.
-- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu eklendi.
+- **Sıradaki Adım:** Yerel `.env` oluşturulup `pio run` ile derleme/kart yüklemesi ve `esp-lock` ile UART testleri yapılacak.
+- **TODO (Test Protokol Sözleşmesi — `feat/api-web-led-test`):**
+  - API `/test/led` üzerinden `esp-gateway`'e aşağıdaki JSON zarfını gönderir:
+    `{"type":"TEST_LED_CMD","timestamp":"...","source":"api","payload":{"on":true,"requestedBy":"web-test-panel"}}`
+  - `esp-gateway` dahili LED'i (`GPIO 2`, aktif LOW: `on=true` → `LOW`, `on=false` → `HIGH`) güncelleyip şu onayı geri göndermelidir:
+    `{"type":"TEST_LED_STATE","source":"esp-gateway-01","payload":{"on":true}}`
+- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu eklendi; `TEST_LED_CMD` / `TEST_LED_STATE` protokol notu eklendi.

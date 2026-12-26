@@ -60,6 +60,9 @@ web/
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** React 19 + Vite 6 + TypeScript iskeleti oluşturuldu (`package.json`, `.env.example`, `src/types/protocol.ts`, `src/api/client.ts`, `src/hooks/useLockWebSocket.ts`, `src/App.tsx`).
-- **Sıradaki Adım:** `npm install && npm run dev` ile çalıştırma; cihaz ekleme/silme, misafir RFID gün/saat kuralı oluşturma formları ve canlı erişim logu filtreleme ekranları eklenecek.
-- **Son Güncelleme (2026-12-26):** React + Vite başlangıç iskeleti oluşturuldu.
+- **Durum:** React 19 + Vite 6 + TypeScript üzerinde tarayıcı HTTP Basic Auth (`vite.config.ts` — `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` yalnızca sunucu tarafında `.env`'den okunur, istemci paketine gömülmez) ve canlı WebSocket **ESP LED Test Paneli (`/test`)** eklendi.
+- **Özellikler:**
+  - Vite dev/preview proxy (`/test`, `/api`, `/ws` → `API_PROXY_TARGET`), aynı origin üzerinden tarayıcı Basic Auth uyumlu.
+  - Canlı LED durum göstergesi (`TEST_LED_STATE`), Aç/Kapat/Toggle butonları, bağlı `ESP-Gateway` listesi (`GATEWAY_STATUS`) ve canlı WebSocket mesaj akışı.
+- **Sıradaki Adım:** `npm install && npm run dev` ile uçtan uca LED testi; ardından cihaz/RFID zaman kuralı yönetim formları eklenecek.
+- **Son Güncelleme (2026-12-26):** HTTP Basic Auth ve canlı ESP LED test paneli eklendi (`feat/api-web-led-test`).
