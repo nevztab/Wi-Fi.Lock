@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using WiFiLock.Api.Data;
+using WiFiLock.Api.Models;
 
 namespace WiFiLock.Api.WebSockets;
 
@@ -18,8 +19,12 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, WebSocket> _devices = new();
     private readonly ConcurrentDictionary<string, WebSocket> _dashboards = new();
+
     private readonly object _ledSync = new();
     private TestLedSnapshot _ledState = new(false, false, "init", null);
+
+    private readonly object _lockSync = new();
+    private LockStateSnapshot _lockState = new("LOCKED", "INIT", "system", null, null, false);
 
     public bool HasConnectedGateway => _devices.Values.Any(s => s.State == WebSocketState.Open);
 
@@ -31,6 +36,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     public TestLedSnapshot CurrentLedState
     {
         get { lock (_ledSync) return _ledState; }
+    }
+
+    public LockStateSnapshot CurrentLockState
+    {
+        get { lock (_lockSync) return _lockState; }
     }
 
     public async Task HandleDeviceSocketAsync(string deviceId, WebSocket socket, CancellationToken ct)
@@ -49,6 +59,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 logger.LogInformation("[DEVICE->{DeviceId}] {Message}", deviceId, message);
                 TryRecordAccessEvent(message);
                 TryUpdateLedStateFromDevice(deviceId, message);
+                TryUpdateLockStateFromDevice(deviceId, message);
                 await BroadcastToDashboardsAsync(message, ct);
             }, ct);
         }
@@ -66,8 +77,9 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         _dashboards[clientId] = socket;
         logger.LogInformation("Dashboard istemcisi bağlandı: {ClientId}", clientId);
 
-        // Yeni bağlanan panele anlık gateway ve test LED durumunu hemen gönder
+        // Yeni bağlanan panele anlık gateway, kilit ve test LED durumunu hemen gönder
         await SendGatewayStatusSnapshotAsync(socket, ct);
+        await SendLockStateSnapshotAsync(socket, ct);
         await SendLedStateSnapshotAsync(socket, ct);
 
         try
@@ -85,19 +97,101 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         }
     }
 
-    public async Task<bool> SendUnlockCommandAsync(CancellationToken ct)
+    public async Task<(bool DeliveredToGateway, LockStateSnapshot State, AccessLogEntry Log)> SendUnlockCommandAsync(
+        int durationMs,
+        string? reason,
+        CancellationToken ct)
     {
+        var safeDuration = Math.Clamp(durationMs, 1000, 10000);
+        var effectiveReason = string.IsNullOrWhiteSpace(reason) ? "REMOTE_UNLOCK" : reason.Trim();
+        var now = DateTime.UtcNow;
+
         var envelope = new
         {
             type = "UNLOCK_CMD",
-            timestamp = DateTime.UtcNow,
+            timestamp = now,
+            source = "api",
+            payload = new
+            {
+                requestedBy = "dashboard",
+                durationMs = safeDuration,
+                reason = effectiveReason
+            }
+        };
+
+        var delivered = await SendToDevicesAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        var log = store.AddLog("REMOTE", "dashboard", null, delivered, delivered ? effectiveReason : "GATEWAY_OFFLINE");
+
+        LockStateSnapshot snapshot;
+        lock (_lockSync)
+        {
+            if (delivered)
+            {
+                _lockState = new LockStateSnapshot("UNLOCKED", effectiveReason, "dashboard", now, safeDuration, false);
+            }
+            snapshot = _lockState;
+        }
+
+        if (delivered)
+        {
+            await BroadcastToDashboardsAsync(BuildLockStateEnvelope(snapshot), ct);
+        }
+        await BroadcastLogAddedAsync(log, ct);
+
+        return (delivered, snapshot, log);
+    }
+
+    public async Task<(bool DeliveredToGateway, LockStateSnapshot State, AccessLogEntry Log)> SendLockCommandAsync(
+        CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var envelope = new
+        {
+            type = "LOCK_CMD",
+            timestamp = now,
             source = "api",
             payload = new { requestedBy = "dashboard" }
         };
-        var json = JsonSerializer.Serialize(envelope, JsonOptions);
-        var sent = await SendToDevicesAsync(json, ct);
-        store.AddLog("REMOTE", "dashboard", null, sent, sent ? "REMOTE_UNLOCK_SENT" : "GATEWAY_OFFLINE");
-        return sent;
+
+        var delivered = await SendToDevicesAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        var log = store.AddLog("REMOTE", "dashboard", null, delivered, delivered ? "REMOTE_LOCK" : "GATEWAY_OFFLINE");
+
+        LockStateSnapshot snapshot;
+        lock (_lockSync)
+        {
+            if (delivered)
+            {
+                _lockState = new LockStateSnapshot("LOCKED", "REMOTE_LOCK", "dashboard", now, null, false);
+            }
+            snapshot = _lockState;
+        }
+
+        if (delivered)
+        {
+            await BroadcastToDashboardsAsync(BuildLockStateEnvelope(snapshot), ct);
+        }
+        await BroadcastLogAddedAsync(log, ct);
+
+        return (delivered, snapshot, log);
+    }
+
+    public async Task<bool> SyncAllToDevicesAsync(CancellationToken ct)
+    {
+        var anySent = false;
+        foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
+        {
+            try
+            {
+                await SendTimeSyncAsync(socket, ct);
+                await SendRulesSyncAsync(socket, ct);
+                anySent = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Cihaz senkronizasyon gönderim hatası");
+            }
+        }
+        return anySent;
     }
 
     public async Task<(bool DeliveredToGateway, TestLedSnapshot State)> SendTestLedCommandAsync(
@@ -133,7 +227,14 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     {
         foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
         {
-            await SendRulesSyncAsync(socket, ct);
+            try
+            {
+                await SendRulesSyncAsync(socket, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "SYNC_RULES gönderim hatası");
+            }
         }
     }
 
@@ -162,8 +263,8 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             source = "api",
             payload = new
             {
-                devices = store.GetDevices(),
-                rfidCards = store.GetRfidCards()
+                devices = store.GetDevices().Where(d => d.IsActive).ToList(),
+                rfidCards = store.GetRfidCards().Where(c => c.IsActive).ToList()
             }
         };
         await SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
@@ -187,6 +288,27 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
+    private Task BroadcastLogAddedAsync(AccessLogEntry entry, CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "ACCESS_EVENT",
+            timestamp = entry.OccurredAtUtc,
+            source = "api",
+            payload = new
+            {
+                id = entry.Id,
+                method = entry.Method,
+                identifier = entry.Identifier,
+                rssi = entry.Rssi,
+                granted = entry.Granted,
+                reason = entry.Reason,
+                occurredAtUtc = entry.OccurredAtUtc
+            }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
     private Task SendGatewayStatusSnapshotAsync(WebSocket socket, CancellationToken ct)
     {
         var envelope = new
@@ -204,10 +326,35 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         return SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
+    private Task SendLockStateSnapshotAsync(WebSocket socket, CancellationToken ct)
+    {
+        return SendTextAsync(socket, BuildLockStateEnvelope(CurrentLockState), ct);
+    }
+
     private Task SendLedStateSnapshotAsync(WebSocket socket, CancellationToken ct)
     {
         var json = BuildLedStateEnvelope(CurrentLedState, HasConnectedGateway);
         return SendTextAsync(socket, json, ct);
+    }
+
+    private static string BuildLockStateEnvelope(LockStateSnapshot snapshot)
+    {
+        var envelope = new
+        {
+            type = "LOCK_STATE",
+            timestamp = snapshot.UpdatedAtUtc ?? DateTime.UtcNow,
+            source = snapshot.ConfirmedByDevice ? snapshot.UpdatedBy : "api",
+            payload = new
+            {
+                state = snapshot.State,
+                reason = snapshot.Reason,
+                updatedBy = snapshot.UpdatedBy,
+                updatedAtUtc = snapshot.UpdatedAtUtc,
+                durationMs = snapshot.DurationMs,
+                confirmedByDevice = snapshot.ConfirmedByDevice
+            }
+        };
+        return JsonSerializer.Serialize(envelope, JsonOptions);
     }
 
     private static string BuildLedStateEnvelope(TestLedSnapshot snapshot, bool deliveredToGateway)
@@ -259,6 +406,35 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             {
                 logger.LogWarning(ex, "Dashboard WebSocket gönderim hatası");
             }
+        }
+    }
+
+    private void TryUpdateLockStateFromDevice(string deviceId, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("type", out var typeProp) ||
+                typeProp.GetString() != "LOCK_STATE" ||
+                !doc.RootElement.TryGetProperty("payload", out var payload))
+            {
+                return;
+            }
+
+            var state = payload.TryGetProperty("state", out var s) ? s.GetString() : null;
+            if (state is not ("LOCKED" or "UNLOCKED")) return;
+
+            var reason = payload.TryGetProperty("reason", out var r) ? r.GetString() ?? "DEVICE" : "DEVICE";
+            int? duration = payload.TryGetProperty("durationMs", out var d) && d.TryGetInt32(out var dv) ? dv : null;
+
+            lock (_lockSync)
+            {
+                _lockState = new LockStateSnapshot(state, reason, deviceId, DateTime.UtcNow, duration, true);
+            }
+        }
+        catch (JsonException)
+        {
+            // Geçersiz JSON yoksayılır
         }
     }
 

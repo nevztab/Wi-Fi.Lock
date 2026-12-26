@@ -21,7 +21,7 @@ builder.Services.AddCors(options =>
               .AllowCredentials());
 });
 
-builder.Services.AddSingleton<ILockStore, InMemoryLockStore>();
+builder.Services.AddSingleton<ILockStore, JsonFileLockStore>();
 builder.Services.AddSingleton<LockWebSocketHub>();
 
 var app = builder.Build();

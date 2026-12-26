@@ -47,6 +47,7 @@ pnpm-debug.log*
 # .NET (api/)
 api/bin/
 api/obj/
+api/data/
 api/*.db
 api/*.db-shm
 api/*.db-wal

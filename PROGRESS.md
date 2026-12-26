@@ -18,8 +18,8 @@
 | Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Ekip feature branch'leri açabilir |
 | ESP #1 (Gateway) | `firmware/esp-gateway/` | `TEST_LED_CMD` / `TEST_LED_STATE` Eklendi (LoLin v3) | `feat/api-web-led-test` | `pio run -t upload` ile canlı LED testi |
 | ESP #2 (Lock Controller) | `firmware/esp-lock/` | İskelet Hazır (NodeMCU-32 v1.3 / ESP32) | `main` | `SYNC_RULES` NVS + zaman penceresi + RSSI eşleştirme |
-| Backend API | `api/` | `/test` LED API + HTTP Basic Auth Eklendi (.NET 10) | `feat/api-web-led-test` | Canlı ESP LED testi, sonra EF Core & JWT |
-| Web Dashboard | `web/` | HTTP Basic Auth + Canlı LED Test Paneli Eklendi | `feat/api-web-led-test` | `npm install && npm run dev` ile test |
+| Backend API | `api/` | Tam Kilit Yönetimi API + Kalıcı JSON Depo (.NET 10) | `feat/api-web-lock-management` | Canlı ESP kilit testi, sonra EF Core |
+| Web Dashboard | `web/` | 5 Sekmeli Kilit Yönetim Paneli (React 19 + CF Pages) | `feat/api-web-lock-management` | `main` merge & canlı panel testi |
 
 ---
 
@@ -33,7 +33,7 @@
 - [x] `api/` altında .NET 10 Minimal API projesinin oluşturulması ve `dotnet build` doğrulaması
 - [ ] `esp-lock` yerel kural önbelleği (`SYNC_RULES`), `TIME_SYNC` ve RFID saat aralığı kontrolü
 - [ ] `api/` EF Core veritabanı kalıcılığı ve dashboard kimlik doğrulaması
-- [ ] `web/` cihaz ve misafir RFID zaman kuralı yönetim formları
+- [x] `web/` cihaz ve misafir RFID zaman kuralı yönetim formları
 
 ---
 
@@ -41,6 +41,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `feat/api-web-lock-management` | `api`, `web` | Web'den tam kilit yönetimi eklendi: `GET /api/lock/status`, `POST /api/lock/unlock` (`durationMs`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync`, Wi-Fi cihazları ve misafir RFID kartları için tam CRUD (`POST/PUT/PATCH toggle/DELETE`) + doğrulama, filtrelenebilir/temizlenebilir loglar, `JsonFileLockStore` kalıcı depolama ve 5 sekmeli React yönetim paneli (`Kilit Yönetimi`, `Wi-Fi Cihazları`, `Misafir RFID`, `Erişim Logları`, `LED Test`). |
 | 2026-12-26 | `feat/api-web-led-test` | `esp-gateway` | LoLin v3 `src/main.cpp` içine `TEST_LED_CMD` (GPIO2 aktif LOW kontrolü) ve `TEST_LED_STATE` (`confirmedByDevice: true`) desteği eklendi. |
 | 2026-12-26 | `feat/api-web-led-test` | `api`, `web`, `deploy` | İzole `/test` LED kontrol API'leri (`/test`, `/test/status`, `/test/led`, `/test/led/toggle`, `/test/ws`), canlı WebSocket LED test paneli, hem API hem Web (Vite + Cloudflare Pages Functions) için `.env` tabanlı HTTP Basic Auth, `api/Dockerfile`, `deploy/docker-compose.yml` ve GitHub Actions otomatik Docker dağıtım akışı eklendi. `TEST_LED_CMD` / `TEST_LED_STATE` protokol sözleşmesi `esp-gateway/AGENTS.md` içine not edildi. |
 | 2026-12-26 | `main` | `security` | Public repo güvenliği uygulandı: Tüm şifre, token, API key ve IP adresleri yalnızca `.env` dosyalarında tutulacak şekilde `.gitignore`, tüm `AGENTS.md` dosyaları, `api/` (`DotEnvLoader` + `.env.example`) ve `firmware/*` (`load_env.py` + `.env.example`) güncellendi. |
