@@ -16,9 +16,38 @@ public sealed record TestLedSnapshot(
 
 public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub> logger)
 {
+    private sealed class ManagedSocket(WebSocket socket) : IDisposable
+    {
+        private long _lastSeenTicks = DateTime.UtcNow.Ticks;
+
+        public WebSocket Socket { get; } = socket;
+        public SemaphoreSlim SendLock { get; } = new(1, 1);
+        public DateTime LastSeenUtc => new(Interlocked.Read(ref _lastSeenTicks), DateTimeKind.Utc);
+
+        public void Touch() => Interlocked.Exchange(ref _lastSeenTicks, DateTime.UtcNow.Ticks);
+
+        public async Task SendTextAsync(string message, CancellationToken ct)
+        {
+            if (Socket.State != WebSocketState.Open) return;
+            await SendLock.WaitAsync(ct);
+            try
+            {
+                if (Socket.State != WebSocketState.Open) return;
+                var bytes = Encoding.UTF8.GetBytes(message);
+                await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+            }
+            finally
+            {
+                SendLock.Release();
+            }
+        }
+
+        public void Dispose() => SendLock.Dispose();
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly ConcurrentDictionary<string, WebSocket> _devices = new();
-    private readonly ConcurrentDictionary<string, WebSocket> _dashboards = new();
+    private readonly ConcurrentDictionary<string, ManagedSocket> _devices = new();
+    private readonly ConcurrentDictionary<string, ManagedSocket> _dashboards = new();
 
     private readonly object _ledSync = new();
     private TestLedSnapshot _ledState = new(false, false, "init", null);
@@ -29,10 +58,10 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     private readonly object _stationsSync = new();
     private ApStationsSnapshot _apStations = new([], null, "init");
 
-    public bool HasConnectedGateway => _devices.Values.Any(s => s.State == WebSocketState.Open);
+    public bool HasConnectedGateway => _devices.Values.Any(s => s.Socket.State == WebSocketState.Open);
 
     public IReadOnlyList<string> ConnectedGateways =>
-        _devices.Where(kv => kv.Value.State == WebSocketState.Open)
+        _devices.Where(kv => kv.Value.Socket.State == WebSocketState.Open)
                 .Select(kv => kv.Key)
                 .ToList();
 
@@ -51,58 +80,125 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         get { lock (_stationsSync) return _apStations; }
     }
 
+    public async Task PruneStaleGatewaysAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (deviceId, managed) in _devices.ToArray())
+        {
+            var isDead = managed.Socket.State != WebSocketState.Open ||
+                         (now - managed.LastSeenUtc) > timeout;
+            if (!isDead) continue;
+
+            if (_devices.TryRemove(new KeyValuePair<string, ManagedSocket>(deviceId, managed)))
+            {
+                logger.LogWarning(
+                    "ESP-Gateway zaman aşımına uğradı ({Elapsed:F0}s sessiz), düşürülüyor: {DeviceId}",
+                    (now - managed.LastSeenUtc).TotalSeconds,
+                    deviceId);
+                try { managed.Socket.Abort(); } catch { /* yoksay */ }
+                await HandleGatewayOfflineBroadcastsAsync(deviceId, ct);
+            }
+        }
+    }
+
     public async Task HandleDeviceSocketAsync(string deviceId, WebSocket socket, CancellationToken ct)
     {
-        _devices[deviceId] = socket;
-        logger.LogInformation("ESP-Gateway bağlandı: {DeviceId}", deviceId);
+        using var managed = new ManagedSocket(socket);
 
-        await SendTimeSyncAsync(socket, ct);
-        await SendRulesSyncAsync(socket, ct);
-        await BroadcastGatewayStatusAsync(deviceId, true, ct);
+        // Aynı deviceId ile daha önce kalmış yarı-açık (zombie) soket varsa hemen kapat
+        if (_devices.TryGetValue(deviceId, out var previous) && !ReferenceEquals(previous, managed))
+        {
+            logger.LogInformation("Eski ESP-Gateway soketi kapatılıyor (yeniden bağlandı): {DeviceId}", deviceId);
+            try { previous.Socket.Abort(); } catch { /* yoksay */ }
+        }
+
+        _devices[deviceId] = managed;
+        logger.LogInformation("ESP-Gateway bağlandı: {DeviceId}", deviceId);
 
         try
         {
+            await SendTimeSyncAsync(managed, ct);
+            await SendRulesSyncAsync(managed, ct);
+            await BroadcastGatewayStatusAsync(deviceId, true, ct);
+
             await ReceiveLoopAsync(socket, async message =>
             {
+                managed.Touch();
                 logger.LogInformation("[DEVICE->{DeviceId}] {Message}", deviceId, message);
-                TryRecordAccessEvent(message);
+
+                var recordedLog = TryRecordAccessEvent(message);
                 TryUpdateLedStateFromDevice(deviceId, message);
                 TryUpdateLockStateFromDevice(deviceId, message);
                 TryUpdateApStationsFromDevice(deviceId, message);
-                await BroadcastToDashboardsAsync(message, ct);
+
+                if (recordedLog is not null)
+                {
+                    // Zenginleştirilmiş (gerçek id ve occurredAtUtc içeren) logu tüm dashboard'lara anlık yayınla
+                    await BroadcastLogAddedAsync(recordedLog, ct);
+                }
+                else
+                {
+                    await BroadcastToDashboardsAsync(message, ct);
+                }
             }, ct);
+        }
+        catch (WebSocketException ex)
+        {
+            logger.LogWarning("ESP-Gateway WebSocket kapandı ({DeviceId}): {Reason}", deviceId, ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal iptal / sunucu kapanışı
         }
         finally
         {
-            _devices.TryRemove(deviceId, out _);
-            logger.LogInformation("ESP-Gateway ayrıldı: {DeviceId}", deviceId);
-            await BroadcastGatewayStatusAsync(deviceId, false, CancellationToken.None);
+            // KRİTİK: Yalnızca bu soket hâlâ aktif kayıtsa sil; yeni bağlanan soketi asla silme!
+            var removed = _devices.TryRemove(new KeyValuePair<string, ManagedSocket>(deviceId, managed));
+            if (removed)
+            {
+                logger.LogInformation("ESP-Gateway ayrıldı: {DeviceId}", deviceId);
+                await HandleGatewayOfflineBroadcastsAsync(deviceId, CancellationToken.None);
+            }
+            else
+            {
+                logger.LogInformation("Eski ESP-Gateway soketi temizlendi (yeni bağlantı aktif): {DeviceId}", deviceId);
+            }
         }
     }
 
     public async Task HandleDashboardSocketAsync(WebSocket socket, CancellationToken ct)
     {
         var clientId = Guid.NewGuid().ToString("N");
-        _dashboards[clientId] = socket;
+        using var managed = new ManagedSocket(socket);
+        _dashboards[clientId] = managed;
         logger.LogInformation("Dashboard istemcisi bağlandı: {ClientId}", clientId);
-
-        // Yeni bağlanan panele anlık gateway, kilit, hotspot cihazları ve test LED durumunu hemen gönder
-        await SendGatewayStatusSnapshotAsync(socket, ct);
-        await SendLockStateSnapshotAsync(socket, ct);
-        await SendApStationsSnapshotAsync(socket, ct);
-        await SendLedStateSnapshotAsync(socket, ct);
 
         try
         {
+            // Yeni bağlanan panele tüm canlı anlık durumları hemen gönder
+            await SendGatewayStatusSnapshotAsync(managed, ct);
+            await SendLockStateSnapshotAsync(managed, ct);
+            await SendApStationsSnapshotAsync(managed, ct);
+            await SendLedStateSnapshotAsync(managed, ct);
+            await SendRulesSnapshotToDashboardAsync(managed, ct);
+
             await ReceiveLoopAsync(socket, async message =>
             {
                 logger.LogInformation("[DASHBOARD] {Message}", message);
                 await SendToDevicesAsync(message, ct);
             }, ct);
         }
+        catch (WebSocketException ex)
+        {
+            logger.LogDebug("Dashboard WebSocket kapandı ({ClientId}): {Reason}", clientId, ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal iptal
+        }
         finally
         {
-            _dashboards.TryRemove(clientId, out _);
+            _dashboards.TryRemove(new KeyValuePair<string, ManagedSocket>(clientId, managed));
             logger.LogInformation("Dashboard istemcisi ayrıldı: {ClientId}", clientId);
         }
     }
@@ -188,12 +284,12 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     public async Task<bool> SyncAllToDevicesAsync(CancellationToken ct)
     {
         var anySent = false;
-        foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
+        foreach (var managed in _devices.Values.Where(s => s.Socket.State == WebSocketState.Open))
         {
             try
             {
-                await SendTimeSyncAsync(socket, ct);
-                await SendRulesSyncAsync(socket, ct);
+                await SendTimeSyncAsync(managed, ct);
+                await SendRulesSyncAsync(managed, ct);
                 anySent = true;
             }
             catch (Exception ex)
@@ -247,20 +343,93 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 
     public async Task BroadcastRulesToDevicesAsync(CancellationToken ct)
     {
-        foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
+        foreach (var managed in _devices.Values.Where(s => s.Socket.State == WebSocketState.Open))
         {
             try
             {
-                await SendRulesSyncAsync(socket, ct);
+                await SendRulesSyncAsync(managed, ct);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "SYNC_RULES gönderim hatası");
             }
         }
+
+        // Tüm açık dashboard sekmelerini de anlık olarak güncelle
+        await BroadcastRulesToDashboardsAsync(ct);
     }
 
-    private async Task SendTimeSyncAsync(WebSocket socket, CancellationToken ct)
+    public Task BroadcastLogsClearedAsync(CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "LOGS_CLEARED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new { cleared = true }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private async Task HandleGatewayOfflineBroadcastsAsync(string deviceId, CancellationToken ct)
+    {
+        if (!HasConnectedGateway)
+        {
+            lock (_stationsSync)
+            {
+                _apStations = new ApStationsSnapshot([], DateTime.UtcNow, "offline");
+            }
+
+            var emptyStationsEnvelope = new
+            {
+                type = "AP_STATIONS",
+                timestamp = DateTime.UtcNow,
+                source = "api",
+                payload = new
+                {
+                    stations = Array.Empty<ApStationInfo>(),
+                    updatedAtUtc = DateTime.UtcNow
+                }
+            };
+            await BroadcastToDashboardsAsync(JsonSerializer.Serialize(emptyStationsEnvelope, JsonOptions), ct);
+        }
+
+        await BroadcastGatewayStatusAsync(deviceId, false, ct);
+    }
+
+    private Task BroadcastRulesToDashboardsAsync(CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "RULES_UPDATED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                devices = store.GetDevices(),
+                rfidCards = store.GetRfidCards()
+            }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private Task SendRulesSnapshotToDashboardAsync(ManagedSocket managed, CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "RULES_UPDATED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                devices = store.GetDevices(),
+                rfidCards = store.GetRfidCards()
+            }
+        };
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private Task SendTimeSyncAsync(ManagedSocket managed, CancellationToken ct)
     {
         var envelope = new
         {
@@ -273,10 +442,10 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 tzOffsetMinutes = 180 // Europe/Istanbul (UTC+3)
             }
         };
-        await SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
-    private async Task SendRulesSyncAsync(WebSocket socket, CancellationToken ct)
+    private Task SendRulesSyncAsync(ManagedSocket managed, CancellationToken ct)
     {
         var envelope = new
         {
@@ -289,7 +458,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 rfidCards = store.GetRfidCards().Where(c => c.IsActive).ToList()
             }
         };
-        await SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
     private Task BroadcastGatewayStatusAsync(string deviceId, bool connected, CancellationToken ct)
@@ -331,7 +500,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
-    private Task SendGatewayStatusSnapshotAsync(WebSocket socket, CancellationToken ct)
+    private Task SendGatewayStatusSnapshotAsync(ManagedSocket managed, CancellationToken ct)
     {
         var envelope = new
         {
@@ -345,15 +514,15 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 connectedGateways = ConnectedGateways
             }
         };
-        return SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
-    private Task SendLockStateSnapshotAsync(WebSocket socket, CancellationToken ct)
+    private Task SendLockStateSnapshotAsync(ManagedSocket managed, CancellationToken ct)
     {
-        return SendTextAsync(socket, BuildLockStateEnvelope(CurrentLockState), ct);
+        return managed.SendTextAsync(BuildLockStateEnvelope(CurrentLockState), ct);
     }
 
-    private Task SendApStationsSnapshotAsync(WebSocket socket, CancellationToken ct)
+    private Task SendApStationsSnapshotAsync(ManagedSocket managed, CancellationToken ct)
     {
         var snap = CurrentApStations;
         var envelope = new
@@ -367,13 +536,13 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 updatedAtUtc = snap.UpdatedAtUtc
             }
         };
-        return SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
-    private Task SendLedStateSnapshotAsync(WebSocket socket, CancellationToken ct)
+    private Task SendLedStateSnapshotAsync(ManagedSocket managed, CancellationToken ct)
     {
         var json = BuildLedStateEnvelope(CurrentLedState, HasConnectedGateway);
-        return SendTextAsync(socket, json, ct);
+        return managed.SendTextAsync(json, ct);
     }
 
     private static string BuildLockStateEnvelope(LockStateSnapshot snapshot)
@@ -418,11 +587,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     private async Task<bool> SendToDevicesAsync(string json, CancellationToken ct)
     {
         var anySent = false;
-        foreach (var socket in _devices.Values.Where(s => s.State == WebSocketState.Open))
+        foreach (var managed in _devices.Values.Where(s => s.Socket.State == WebSocketState.Open))
         {
             try
             {
-                await SendTextAsync(socket, json, ct);
+                await managed.SendTextAsync(json, ct);
                 anySent = true;
             }
             catch (Exception ex)
@@ -435,11 +604,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 
     private async Task BroadcastToDashboardsAsync(string json, CancellationToken ct)
     {
-        foreach (var socket in _dashboards.Values.Where(s => s.State == WebSocketState.Open))
+        foreach (var managed in _dashboards.Values.Where(s => s.Socket.State == WebSocketState.Open))
         {
             try
             {
-                await SendTextAsync(socket, json, ct);
+                await managed.SendTextAsync(json, ct);
             }
             catch (Exception ex)
             {
@@ -545,7 +714,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         }
     }
 
-    private void TryRecordAccessEvent(string json)
+    private AccessLogEntry? TryRecordAccessEvent(string json)
     {
         try
         {
@@ -554,7 +723,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 typeProp.GetString() != "ACCESS_EVENT" ||
                 !doc.RootElement.TryGetProperty("payload", out var payload))
             {
-                return;
+                return null;
             }
 
             var method = payload.TryGetProperty("method", out var m) ? m.GetString() ?? "UNKNOWN" : "UNKNOWN";
@@ -563,11 +732,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             var granted = payload.TryGetProperty("granted", out var g) && g.GetBoolean();
             var reason = payload.TryGetProperty("reason", out var re) ? re.GetString() ?? "" : "";
 
-            store.AddLog(method, identifier, rssi, granted, reason);
+            return store.AddLog(method, identifier, rssi, granted, reason);
         }
         catch (JsonException)
         {
-            // Geçersiz JSON loglanıp geçilir
+            return null;
         }
     }
 
@@ -599,11 +768,5 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 }
             }
         }
-    }
-
-    private static Task SendTextAsync(WebSocket socket, string message, CancellationToken ct)
-    {
-        var bytes = Encoding.UTF8.GetBytes(message);
-        return socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
     }
 }

@@ -65,6 +65,7 @@ web/
   - `LockControlTab.tsx` — Canlı `LOCKED/UNLOCKED` durumu, süre seçmeli uzaktan kilit açma, hemen kilitleme, kuralları ESP'ye senkronize etme ve son canlı erişim olayları.
   - `DevicesTab.tsx` — Hotspot'a bağlı cihazların canlı listesi (`AP_STATIONS`, anlık RSSI + "Seç & Yetkilendir" / "Hızlı Ekle" / "ESP'den Yenile") ve yetkili Wi-Fi cihazı ekleme, düzenleme, RSSI eşiği ayarlama, aktif/pasif toggle ve silme.
   - `RfidCardsTab.tsx` — Misafir RFID kartı, gün bitmask seçici (`Her Gün`, `Hafta İçi`, `Hafta Sonu` kısayolları), saat aralığı, opsiyonel bitiş tarihi, düzenleme, toggle ve silme.
-  - `LogsTab.tsx` — Yöntem, sonuç ve metin aramasıyla log filtreleme, yenileme ve temizleme.
+  - `LogsTab.tsx` — Canlı WebSocket akışı üstünde anlık istemci taraflı filtreleme (`method`, `granted`, metin arama), sunucudan eşitleme ve canlı temizleme (`LOGS_CLEARED`).
   - `LedTestTab.tsx` — İzole `/test` ESP LED kontrolü ve canlı WebSocket akışı.
-- **Son Güncelleme (2026-12-26):** Tam kilit yönetim paneli bileşenleri eklendi (`feat/api-web-lock-management`).
+- **Canlı Senkronizasyon:** `RULES_UPDATED`, `ACCESS_EVENT`, `LOCK_STATE`, `AP_STATIONS`, `GATEWAY_STATUS` ve `LOGS_CLEARED` olaylarıyla tüm sekmeler sayfa yenilemeden anlık güncellenir; ESP veya WS koptuğunda sağ üst rozet anında kırmızı `Çevrimdışı` durumuna düşer.
+- **Son Güncelleme (2026-12-26):** Tam gerçek zamanlı WebSocket senkronizasyonu ve canlı rozetler eklendi (`feat/realtime-ws-sync`).

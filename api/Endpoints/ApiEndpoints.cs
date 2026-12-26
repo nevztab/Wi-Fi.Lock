@@ -226,9 +226,10 @@ public static partial class ApiEndpoints
         api.MapGet("/logs", (ILockStore store, int? take, string? method, bool? granted, string? q) =>
             Results.Ok(store.GetLogs(Math.Clamp(take ?? 50, 1, 200), method, granted, q)));
 
-        api.MapDelete("/logs", (ILockStore store) =>
+        api.MapDelete("/logs", async (ILockStore store, LockWebSocketHub hub, CancellationToken ct) =>
         {
             var removed = store.ClearLogs();
+            await hub.BroadcastLogsClearedAsync(ct);
             return Results.Ok(new { removed });
         });
     }
