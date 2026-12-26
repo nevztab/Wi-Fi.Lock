@@ -78,7 +78,13 @@
   - MFRC522 RFID kart UID + `expiresAtUtc` + gün bitmask + saat aralığı doğrulaması.
   - Dahili mavi LED (`GPIO 2`) röle durumunu (`GPIO 26`) aynalar.
 - **Sıradaki Adım:** Gerçek kapı prototipinde telefonla SoftAP RSSI eşik kalibrasyonu ve fiziksel MFRC522 RFID kart + zaman penceresi saha testleri yapılacak.
-- **Tamamlanan Hotspot Canlı Cihaz Listesi (`feat/esp-lock-rssi-calibration`):**
-  - `AP_STATIONS` (`esp-lock` → `esp-gateway` → API → Web): Cihaz bağlandığında/ayrıldığında anında, bağlı cihaz varken 3 saniyede bir ve `GET_AP_STATIONS` geldiğinde hemen `macAddress` + `rssi` listesi gönderilir.
-  - SoftAP Kanal 6 (`HT20`, `15 dBm`) ve 3 örneklik RSSI hareketli ortalama eklendi.
-- **Son Güncelleme (2026-12-26):** `AP_STATIONS` / `GET_AP_STATIONS` ve 3 örneklik RSSI hareketli ortalama implemente edildi.
+- **Tamamlanan Gerçek Zamanlı Akış & LED Hata Kodları (`feat/esp-lock-rssi-calibration`):**
+  - `AP_STATIONS` (`esp-lock` → `esp-gateway` → API → Web): Bağlantı/kopma anında hemen, cihaz bağlıyken **1 saniyede bir** canlı RSSI akışı, cihaz yokken **10 saniyede bir** UART canlılık bildirimi ve `GET_AP_STATIONS` geldiğinde anında yanıt.
+  - Bağlantısı kopan yetkili cihazın eski RSSI örnekleri otomatik sıfırlanır; `SYNC_RULES` alındığında `LOCK_STATE (reason: "RULES_SYNCED")` onayı gönderilir.
+  - **NodeMCU-32 Dahili Mavi LED (`GPIO 2`, Aktif HIGH) Durum / Hata Kodları:**
+    - **Sabit Yanık:** Kilit **AÇIK (`UNLOCKED`)** — Röle aktif.
+    - **4 hızlı flaş (1.8 sn):** `ERR_DENIED` / `ERR_JSON` — Yetkisiz/saat dışı RFID veya bozuk UART JSON.
+    - **2 kısa flaş / 2 sn:** `ERR_NO_TIME` — `TIME_SYNC` henüz alınmadı (UART bağlantısını kontrol et).
+    - **3 kısa flaş / 2 sn:** `ERR_NO_RULES` — `TIME_SYNC` var ama yetkili cihaz/RFID kuralı boş.
+    - **1 kısa flaş / 2 sn:** `OK` — Kilitli, saat ve kurallar hazır.
+- **Son Güncelleme (2026-12-26):** 1 sn canlı `AP_STATIONS` akışı, kopmada RSSI sıfırlama ve LED hata kodları eklendi.

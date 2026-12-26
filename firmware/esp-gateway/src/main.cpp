@@ -38,19 +38,68 @@ static constexpr uint8_t PIN_LOCK_RX = 14; // D5
 static constexpr uint8_t PIN_LOCK_TX = 12; // D6
 static constexpr uint8_t PIN_STATUS_LED = LED_BUILTIN; // GPIO2 (Aktif LOW)
 static constexpr uint32_t LOCK_UART_BAUD = 19200;
-static constexpr uint32_t HEARTBEAT_INTERVAL_MS = 15000;
+
+// GatewayWatchdogService 22 sn sessiz kalan gateway'i düşürür -> 8 sn heartbeat + WS ping/pong
+static constexpr uint32_t HEARTBEAT_INTERVAL_MS = 8000;
+static constexpr uint32_t LOCK_UART_TIMEOUT_MS  = 18000;
+static constexpr uint32_t TEST_LED_OVERRIDE_MS  = 30000;
 
 SoftwareSerial lockSerial(PIN_LOCK_RX, PIN_LOCK_TX);
 WebSocketsClient webSocket;
 
 String uartBuffer;
 unsigned long lastHeartbeatMs = 0;
-bool testLedOn = false;
+unsigned long lastLockRxMs = 0;
+bool lockEverSeen = false;
 
-void applyLedState(bool on) {
-  testLedOn = on;
+bool testLedOn = false;
+bool testLedOverrideActive = false;
+unsigned long testLedOverrideUntilMs = 0;
+
+void writePhysicalLed(bool on) {
   // LoLin v3 dahili LED (GPIO2) aktif LOW: LOW = yanık, HIGH = sönük
-  digitalWrite(PIN_STATUS_LED, testLedOn ? LOW : HIGH);
+  digitalWrite(PIN_STATUS_LED, on ? LOW : HIGH);
+}
+
+// Dahili LED Hata & Durum Kodları (Non-blocking):
+// - Hızlı sürekli flaş (150ms): ERR_WIFI  (Wi-Fi bağlı değil)
+// - 2 kısa flaş + duraklama   : ERR_WS    (Wi-Fi var, Bulut WebSocket bağlı değil)
+// - 3 kısa flaş + duraklama   : ERR_UART  (Bulut WS var, esp-lock'tan 18sn'dir UART verisi yok)
+// - 1 kısa flaş / 2 sn        : OK        (Wi-Fi + WS + esp-lock tümü sağlıklı)
+void updateStatusLed() {
+  unsigned long now = millis();
+  if (testLedOverrideActive) {
+    if (now >= testLedOverrideUntilMs) {
+      testLedOverrideActive = false;
+    } else {
+      writePhysicalLed(testLedOn);
+      return;
+    }
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    writePhysicalLed(((now / 150) % 2) == 0);
+    return;
+  }
+
+  int blinkCount = 1; // OK
+  if (!webSocket.isConnected()) {
+    blinkCount = 2;   // ERR_WS
+  } else if (!lockEverSeen || (now - lastLockRxMs > LOCK_UART_TIMEOUT_MS)) {
+    blinkCount = 3;   // ERR_UART
+  }
+
+  // 2000 ms döngü: her flaş 120ms açık + 160ms kapalı = 280ms
+  unsigned long phase = now % 2000;
+  bool on = false;
+  for (int i = 0; i < blinkCount; i++) {
+    unsigned long start = static_cast<unsigned long>(i) * 280;
+    if (phase >= start && phase < start + 120) {
+      on = true;
+      break;
+    }
+  }
+  writePhysicalLed(on);
 }
 
 void sendTestLedState() {
@@ -74,10 +123,24 @@ void sendHeartbeat() {
   JsonObject payload = doc["payload"].to<JsonObject>();
   payload["rssi"] = WiFi.RSSI();
   payload["freeHeap"] = ESP.getFreeHeap();
+  payload["lockUartAlive"] = lockEverSeen && (millis() - lastLockRxMs <= LOCK_UART_TIMEOUT_MS);
 
   String out;
   serializeJson(doc, out);
   webSocket.sendTXT(out);
+}
+
+// Uzun JSON paketlerinde (SYNC_RULES vb.) ESP8266 SoftwareSerial byte kaybını önlemek için parçalı gönderim
+void forwardToLockUart(const uint8_t* data, size_t length) {
+  constexpr size_t CHUNK = 32;
+  for (size_t offset = 0; offset < length; offset += CHUNK) {
+    size_t n = (length - offset < CHUNK) ? (length - offset) : CHUNK;
+    lockSerial.write(data + offset, n);
+    yield();
+    delay(2);
+  }
+  lockSerial.write('\n');
+  yield();
 }
 
 void handleIncomingWsText(uint8_t* payload, size_t length) {
@@ -86,18 +149,19 @@ void handleIncomingWsText(uint8_t* payload, size_t length) {
   if (!err) {
     const char* type = doc["type"] | "";
     if (strcmp(type, "TEST_LED_CMD") == 0) {
-      bool targetOn = doc["payload"]["on"] | false;
-      applyLedState(targetOn);
+      testLedOn = doc["payload"]["on"] | false;
+      testLedOverrideActive = testLedOn;
+      testLedOverrideUntilMs = millis() + TEST_LED_OVERRIDE_MS;
+      writePhysicalLed(testLedOn);
       Serial.printf("[WS->LED] TEST_LED_CMD -> %s\n", testLedOn ? "ON" : "OFF");
       sendTestLedState();
       return;
     }
   }
 
-  // Diğer tüm komutları (UNLOCK_CMD, SYNC_RULES, TIME_SYNC vb.) esp-lock'a UART ile aktar
-  Serial.printf("[WS->LOCK] %.*s\n", (int)length, payload);
-  lockSerial.write(payload, length);
-  lockSerial.write('\n');
+  // Diğer tüm komutları (UNLOCK_CMD, LOCK_CMD, SYNC_RULES, TIME_SYNC, GET_AP_STATIONS) esp-lock'a UART ile aktar
+  Serial.printf("[WS->LOCK] (%u B) %.*s\n", (unsigned)length, (int)length, payload);
+  forwardToLockUart(payload, length);
 }
 
 void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
@@ -114,6 +178,7 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
       break;
     case WStype_CONNECTED:
       Serial.printf("[WS] Bağlandı: %s\n", payload);
+      lastHeartbeatMs = millis();
       sendHeartbeat();
       sendTestLedState();
       break;
@@ -131,13 +196,15 @@ void handleLockUart() {
     if (c == '\n') {
       uartBuffer.trim();
       if (uartBuffer.length() > 0) {
+        lockEverSeen = true;
+        lastLockRxMs = millis();
         Serial.printf("[LOCK->WS] %s\n", uartBuffer.c_str());
         if (webSocket.isConnected()) {
           webSocket.sendTXT(uartBuffer);
         }
       }
       uartBuffer = "";
-    } else if (uartBuffer.length() < 1024) {
+    } else if (uartBuffer.length() < 1536) {
       uartBuffer += c;
     }
   }
@@ -146,17 +213,20 @@ void handleLockUart() {
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_STATUS_LED, OUTPUT);
-  applyLedState(false); // Başlangıçta sönük (Aktif LOW)
+  writePhysicalLed(false);
 
   lockSerial.begin(LOCK_UART_BAUD);
   Serial.println(F("\n[Wi-Fi.Lock] esp-gateway (LoLin v3) başlatılıyor..."));
 
   WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.persistent(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.print(F("[WiFi] Bağlanıyor"));
   unsigned long startMs = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - startMs < 15000) {
-    delay(250);
+    updateStatusLed();
+    delay(150);
     Serial.print('.');
   }
   Serial.println();
@@ -170,7 +240,8 @@ void setup() {
   String extraHeaders = String("X-Device-Id: ") + DEVICE_ID + "\r\nX-Device-Token: " + DEVICE_TOKEN;
   webSocket.setExtraHeaders(extraHeaders.c_str());
   webSocket.onEvent(onWebSocketEvent);
-  webSocket.setReconnectInterval(5000);
+  webSocket.setReconnectInterval(3000);
+  webSocket.enableHeartbeat(10000, 3000, 2);
 
 #if WS_USE_SSL
   webSocket.beginSSL(WS_HOST, WS_PORT, WS_PATH);
@@ -182,6 +253,7 @@ void setup() {
 void loop() {
   webSocket.loop();
   handleLockUart();
+  updateStatusLed();
 
   unsigned long now = millis();
   if (webSocket.isConnected() && now - lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {

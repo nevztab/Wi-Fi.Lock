@@ -35,9 +35,11 @@ static constexpr uint32_t DEFAULT_UNLOCK_MS      = 4000;
 static constexpr uint32_t MIN_UNLOCK_MS          = 1000;
 static constexpr uint32_t MAX_UNLOCK_MS          = 10000;
 static constexpr uint32_t RSSI_CHECK_MS          = 1000;
-static constexpr uint32_t AP_STATIONS_REPORT_MS  = 3000;
+static constexpr uint32_t AP_STATIONS_LIVE_MS    = 1000;  // Bağlı cihaz varken 1 sn canlı RSSI akışı
+static constexpr uint32_t AP_STATIONS_IDLE_MS    = 10000; // Cihaz yokken 10 sn'de bir UART canlılık bildirimi
 static constexpr uint32_t PROXIMITY_COOLDOWN_MS  = 10000;
 static constexpr uint32_t RFID_COOLDOWN_MS       = 2500;
+static constexpr uint32_t ERROR_FLASH_DURATION_MS = 1800;
 
 struct DeviceRule {
   String macAddress;
@@ -46,13 +48,14 @@ struct DeviceRule {
   int rssiSamples[3];
   uint8_t sampleCount;
   uint8_t sampleIndex;
+  bool seenThisCycle;
 };
 
 struct RfidRule {
   String cardUid;
-  int allowedDaysMask;   // Pazartesi=1, Salı=2, ..., Pazar=64 (127 = Her gün)
-  int startMinuteOfDay;  // "08:00" -> 480
-  int endMinuteOfDay;    // "10:00" -> 600
+  int allowedDaysMask;     // Pazartesi=1, Salı=2, ..., Pazar=64 (127 = Her gün)
+  int startMinuteOfDay;    // "08:00" -> 480
+  int endMinuteOfDay;      // "10:00" -> 600
   int64_t expiresEpochUtc; // 0 = süresiz
 };
 
@@ -70,6 +73,7 @@ unsigned long lastApStationsReportMs = 0;
 unsigned long lastRfidPollMs  = 0;
 unsigned long lastRfidReadMs  = 0;
 unsigned long lastUnknownStaLogMs = 0;
+unsigned long errorFlashUntilMs = 0;
 int lastReportedStationCount = -1;
 volatile bool apStationsDirty = false;
 
@@ -108,10 +112,50 @@ int64_t getCurrentEpochUtc() {
   return syncedEpochUtc + static_cast<int64_t>(elapsedSec);
 }
 
+void triggerErrorFlash() {
+  errorFlashUntilMs = millis() + ERROR_FLASH_DURATION_MS;
+}
+
 void setRelay(bool unlock) {
   bool level = RELAY_ACTIVE_HIGH ? unlock : !unlock;
   digitalWrite(PIN_SOLENOID_RELAY, level ? HIGH : LOW);
-  digitalWrite(PIN_STATUS_LED, unlock ? HIGH : LOW);
+}
+
+// NodeMCU-32 Dahili Mavi LED (GPIO2, Aktif HIGH) Durum & Hata Kodları (Non-blocking):
+// - Sabit Yanık                : Kilit AÇIK (UNLOCKED — Röle aktif)
+// - 4 hızlı flaş (1.8 sn)      : ERR_DENIED / JSON_ERR (Yetkisiz erişim veya bozuk UART JSON)
+// - 2 kısa flaş + duraklama    : ERR_NO_TIME  (TIME_SYNC alınmadı / gateway UART kontrol et)
+// - 3 kısa flaş + duraklama    : ERR_NO_RULES (Yetkili cihaz/RFID kuralı yok)
+// - 1 kısa flaş / 2 sn         : OK           (Kilitli, saat ve kurallar hazır)
+void updateStatusLed() {
+  if (isUnlocked) {
+    digitalWrite(PIN_STATUS_LED, HIGH);
+    return;
+  }
+
+  unsigned long now = millis();
+  if (now < errorFlashUntilMs) {
+    digitalWrite(PIN_STATUS_LED, ((now / 110) % 2) == 0 ? HIGH : LOW);
+    return;
+  }
+
+  int blinkCount = 1; // OK
+  if (!timeSynced) {
+    blinkCount = 2;   // ERR_NO_TIME
+  } else if (authorizedDevices.empty() && authorizedRfidCards.empty()) {
+    blinkCount = 3;   // ERR_NO_RULES
+  }
+
+  unsigned long phase = now % 2000;
+  bool on = false;
+  for (int i = 0; i < blinkCount; i++) {
+    unsigned long start = static_cast<unsigned long>(i) * 280;
+    if (phase >= start && phase < start + 120) {
+      on = true;
+      break;
+    }
+  }
+  digitalWrite(PIN_STATUS_LED, on ? HIGH : LOW);
 }
 
 void sendToGateway(const JsonDocument& doc) {
@@ -222,6 +266,7 @@ void applyRulesFromJsonObject(JsonObjectConst payload, bool saveToNvs) {
       rule.rssiSamples[2] = -100;
       rule.sampleCount = 0;
       rule.sampleIndex = 0;
+      rule.seenThisCycle = false;
       authorizedDevices.push_back(rule);
     }
   }
@@ -254,6 +299,7 @@ void applyRulesFromJsonObject(JsonObjectConst payload, bool saveToNvs) {
     prefs.begin("wifilock", false);
     prefs.putString("rules", serialized);
     prefs.end();
+    publishLockState(isUnlocked, "RULES_SYNCED");
   }
 }
 
@@ -275,6 +321,10 @@ void checkConnectedStationsProximity() {
     return;
   }
 
+  for (auto& dev : authorizedDevices) {
+    dev.seenThisCycle = false;
+  }
+
   unsigned long now = millis();
   for (int i = 0; i < staList.num; i++) {
     const wifi_sta_info_t& sta = staList.sta[i];
@@ -286,6 +336,7 @@ void checkConnectedStationsProximity() {
     for (auto& dev : authorizedDevices) {
       if (dev.macAddress.equalsIgnoreCase(macStr)) {
         matchedAuthorized = true;
+        dev.seenThisCycle = true;
         dev.rssiSamples[dev.sampleIndex] = sta.rssi;
         dev.sampleIndex = (dev.sampleIndex + 1) % 3;
         if (dev.sampleCount < 3) dev.sampleCount++;
@@ -316,6 +367,14 @@ void checkConnectedStationsProximity() {
       }
     }
   }
+
+  // Bağlantısı kopan yetkili cihazın eski RSSI örneklerini sıfırla ki yeniden bağlandığında temiz başlasın
+  for (auto& dev : authorizedDevices) {
+    if (!dev.seenThisCycle) {
+      dev.sampleCount = 0;
+      dev.sampleIndex = 0;
+    }
+  }
 }
 
 void checkRfidReader() {
@@ -331,7 +390,7 @@ void checkRfidReader() {
     return;
   }
 
-  lastRfidReadMs = millis();
+  lastRfidReadMs = now;
   String uidStr;
   for (byte i = 0; i < rfid.uid.size; i++) {
     if (rfid.uid.uidByte[i] < 0x10) uidStr += '0';
@@ -354,17 +413,20 @@ void checkRfidReader() {
   }
 
   if (!matched) {
+    triggerErrorFlash();
     publishAccessEvent("RFID", uidStr, false, "CARD_NOT_REGISTERED");
     return;
   }
 
   if (!timeSynced) {
+    triggerErrorFlash();
     publishAccessEvent("RFID", uidStr, false, "REASON_TIME_UNSYNCED");
     return;
   }
 
   int64_t nowUtc = getCurrentEpochUtc();
   if (matched->expiresEpochUtc > 0 && nowUtc > matched->expiresEpochUtc) {
+    triggerErrorFlash();
     publishAccessEvent("RFID", uidStr, false, "CARD_EXPIRED");
     return;
   }
@@ -380,6 +442,7 @@ void checkRfidReader() {
   bool timeAllowed = (minuteOfDay >= matched->startMinuteOfDay && minuteOfDay <= matched->endMinuteOfDay);
 
   if (!dayAllowed || !timeAllowed) {
+    triggerErrorFlash();
     publishAccessEvent("RFID", uidStr, false, "OUTSIDE_ALLOWED_SCHEDULE");
     return;
   }
@@ -394,6 +457,7 @@ void handleGatewayCommand(const String& rawJson) {
   DeserializationError err = deserializeJson(doc, rawJson);
   if (err) {
     Serial.printf("[GW->LOCK] Geçersiz JSON: %s\n", err.c_str());
+    triggerErrorFlash();
     return;
   }
 
@@ -445,6 +509,7 @@ void setup() {
   setRelay(false);
   pinMode(PIN_SOLENOID_RELAY, OUTPUT);
   pinMode(PIN_STATUS_LED, OUTPUT);
+  digitalWrite(PIN_STATUS_LED, LOW);
   setRelay(false);
 
   Serial.begin(115200);
@@ -483,12 +548,14 @@ void setup() {
                 WiFi.softAPIP().toString().c_str());
 
   publishLockState(false, "BOOT");
+  publishApStations();
 }
 
 void loop() {
   handleAutoRelock();
   handleGatewayUart();
   checkRfidReader();
+  updateStatusLed();
 
   unsigned long now = millis();
   if (now - lastRssiCheckMs >= RSSI_CHECK_MS) {
@@ -497,9 +564,10 @@ void loop() {
   }
 
   int currentStaCount = WiFi.softAPgetStationNum();
+  uint32_t reportInterval = (currentStaCount > 0) ? AP_STATIONS_LIVE_MS : AP_STATIONS_IDLE_MS;
   if (apStationsDirty ||
       currentStaCount != lastReportedStationCount ||
-      (currentStaCount > 0 && now - lastApStationsReportMs >= AP_STATIONS_REPORT_MS)) {
+      (now - lastApStationsReportMs >= reportInterval)) {
     publishApStations();
   }
 }

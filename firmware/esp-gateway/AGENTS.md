@@ -57,8 +57,11 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** PlatformIO projesi (`platformio.ini`, `load_env.py`, `.env.example`, `src/main.cpp`) derlendi, LoLin v3'e (`COM5`) yüklendi ve canlı **Web ↔ Bulut API (WSS) ↔ LoLin v3 LED** uçtan uca testi başarıyla geçti.
-- **Sıradaki Adım:** `esp-lock` (NodeMCU-32 v1.3) ile 3.3V UART köprüsü (`D5/D6 ↔ GPIO16/17`, ortak GND) bağlanıp `UNLOCK_CMD`, `SYNC_RULES`, `TIME_SYNC` ve `ACCESS_EVENT` akışları test edilecek.
-- **Tamamlanan Test Protokolü (`feat/api-web-led-test`):**
-  - `TEST_LED_CMD` (`{"payload":{"on":true/false}}`) alınır → `GPIO 2` (aktif LOW: `on=true` → `LOW`, `on=false` → `HIGH`) güncellenir → `TEST_LED_STATE` (`{"payload":{"on":true/false,"confirmedByDevice":true}}`) geri gönderilir.
-- **Son Güncelleme (2026-12-26):** `TEST_LED_CMD` / `TEST_LED_STATE` desteği `src/main.cpp` içine eklendi.
+- **Durum:** Gerçek zamanlı WSS + `GatewayWatchdogService` uyumlu (8 sn heartbeat + WS ping/pong), kayıpsız parçalı UART `SYNC_RULES` iletimi ve GPIO2 LED hata kodları eklendi.
+- **LoLin v3 Dahili LED (`GPIO 2`, Aktif LOW) Durum / Hata Kodları:**
+  - **Hızlı sürekli flaş (150 ms):** `ERR_WIFI` — Wi-Fi bağlı değil.
+  - **2 kısa flaş / 2 sn:** `ERR_WS` — Wi-Fi var, Bulut WebSocket bağlı değil.
+  - **3 kısa flaş / 2 sn:** `ERR_UART` — Bulut WS bağlı ama `esp-lock`'tan 18 sn'dir UART verisi gelmiyor.
+  - **1 kısa flaş / 2 sn:** `OK` — Wi-Fi + Bulut WS + `esp-lock` UART tümü sağlıklı.
+  - **Sabit Yanık (30 sn):** `TEST_LED_CMD` manuel test modu aktif.
+- **Son Güncelleme (2026-12-26):** Gerçek zamanlı akış, parçalı UART gönderimi ve LED hata kodları eklendi.
