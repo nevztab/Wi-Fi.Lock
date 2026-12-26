@@ -1,20 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import type { WsEnvelope } from '../types/protocol';
+import type { LiveWsEvent, WsEnvelope } from '../types/protocol';
 
-const WS_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:5000/ws/dashboard';
+function resolveWsUrl(defaultPath: string): string {
+  const configured = (import.meta.env.VITE_WS_URL ?? '').trim();
+  if (configured) {
+    return configured;
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${defaultPath}`;
+}
 
-export function useLockWebSocket() {
+export function useLockWebSocket(path = '/test/ws') {
   const [connected, setConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<WsEnvelope | null>(null);
+  const [events, setEvents] = useState<LiveWsEvent[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
+  const eventIdRef = useRef(1);
 
   useEffect(() => {
     let disposed = false;
     let reconnectTimer: number | undefined;
+    const url = resolveWsUrl(path);
 
     const connect = () => {
       if (disposed) return;
-      const ws = new WebSocket(WS_URL);
+      const ws = new WebSocket(url);
       socketRef.current = ws;
 
       ws.onopen = () => setConnected(true);
@@ -28,6 +38,14 @@ export function useLockWebSocket() {
         try {
           const parsed = JSON.parse(event.data) as WsEnvelope;
           setLastMessage(parsed);
+          setEvents((prev) => [
+            {
+              id: eventIdRef.current++,
+              receivedAt: new Date().toLocaleTimeString('tr-TR'),
+              envelope: parsed,
+            },
+            ...prev.slice(0, 39),
+          ]);
         } catch {
           // Geçersiz JSON mesajını yoksay
         }
@@ -40,7 +58,9 @@ export function useLockWebSocket() {
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
-  }, []);
+  }, [path]);
 
-  return { connected, lastMessage };
+  const clearEvents = () => setEvents([]);
+
+  return { connected, lastMessage, events, clearEvents };
 }
