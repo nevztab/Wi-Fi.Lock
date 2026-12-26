@@ -37,7 +37,7 @@ static constexpr uint32_t MAX_UNLOCK_MS          = 10000;
 static constexpr uint32_t RSSI_CHECK_MS          = 1000;
 static constexpr uint32_t AP_STATIONS_LIVE_MS    = 1000;  // Bağlı cihaz varken 1 sn canlı RSSI akışı
 static constexpr uint32_t AP_STATIONS_IDLE_MS    = 10000; // Cihaz yokken 10 sn'de bir UART canlılık bildirimi
-static constexpr uint32_t PROXIMITY_COOLDOWN_MS  = 10000;
+static constexpr uint32_t PROXIMITY_COOLDOWN_MS  = 5000;
 static constexpr uint32_t RFID_COOLDOWN_MS       = 2500;
 static constexpr uint32_t ERROR_FLASH_DURATION_MS = 1800;
 
@@ -49,6 +49,7 @@ struct DeviceRule {
   uint8_t sampleCount;
   uint8_t sampleIndex;
   bool seenThisCycle;
+  bool insideZone; // Eşiği geçince 1 kez açar; eşiğin altına düşmeden veya kopmadan tekrar açmaz
 };
 
 struct RfidRule {
@@ -267,6 +268,7 @@ void applyRulesFromJsonObject(JsonObjectConst payload, bool saveToNvs) {
       rule.sampleCount = 0;
       rule.sampleIndex = 0;
       rule.seenThisCycle = false;
+      rule.insideZone = false;
       authorizedDevices.push_back(rule);
     }
   }
@@ -347,14 +349,21 @@ void checkConnectedStationsProximity() {
         }
         int avgRssi = sum / dev.sampleCount;
 
-        Serial.printf("[AP] Yetkili: %s | RSSI: %d dBm | Ort(%u): %d dBm | Eşik: %d dBm\n",
-                      macStr, sta.rssi, dev.sampleCount, avgRssi, dev.rssiThreshold);
+        Serial.printf("[AP] Yetkili: %s | RSSI: %d dBm | Ort(%u): %d dBm | Eşik: %d dBm | Bölge: %s\n",
+                      macStr, sta.rssi, dev.sampleCount, avgRssi, dev.rssiThreshold,
+                      dev.insideZone ? "ICERIDE" : "DISARIDA");
 
-        if (dev.sampleCount >= 2 && avgRssi >= dev.rssiThreshold &&
-            (dev.lastTriggeredMs == 0 || now - dev.lastTriggeredMs >= PROXIMITY_COOLDOWN_MS)) {
-          dev.lastTriggeredMs = now;
-          triggerUnlock("WIFI_PROXIMITY", DEFAULT_UNLOCK_MS);
-          publishAccessEvent("WIFI_PROXIMITY", macStr, true, "AUTHORIZED_PROXIMITY", avgRssi, true);
+        if (dev.sampleCount >= 2) {
+          if (!dev.insideZone && avgRssi >= dev.rssiThreshold &&
+              (dev.lastTriggeredMs == 0 || now - dev.lastTriggeredMs >= PROXIMITY_COOLDOWN_MS)) {
+            dev.insideZone = true;
+            dev.lastTriggeredMs = now;
+            triggerUnlock("WIFI_PROXIMITY", DEFAULT_UNLOCK_MS);
+            publishAccessEvent("WIFI_PROXIMITY", macStr, true, "AUTHORIZED_PROXIMITY", avgRssi, true);
+          } else if (dev.insideZone && avgRssi < dev.rssiThreshold) {
+            dev.insideZone = false;
+            Serial.printf("[AP] Yetkili cihaz eşiğin altına düştü (%s), yeniden tetiklemeye hazır.\n", macStr);
+          }
         }
         break;
       }
@@ -368,11 +377,12 @@ void checkConnectedStationsProximity() {
     }
   }
 
-  // Bağlantısı kopan yetkili cihazın eski RSSI örneklerini sıfırla ki yeniden bağlandığında temiz başlasın
+  // Bağlantısı kopan yetkili cihazın eski RSSI örneklerini ve bölge kilidini sıfırla
   for (auto& dev : authorizedDevices) {
     if (!dev.seenThisCycle) {
       dev.sampleCount = 0;
       dev.sampleIndex = 0;
+      dev.insideZone = false;
     }
   }
 }
@@ -538,6 +548,7 @@ void setup() {
   });
   bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, 6, 0, 4);
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
+  esp_wifi_set_inactive_time(WIFI_IF_AP, 6); // Menzilden çıkan cihazı 5 dk yerine 6 sn içinde listeden düşür
   WiFi.setTxPower(WIFI_POWER_15dBm);
   wifi_config_t apCfg;
   esp_wifi_get_config(WIFI_IF_AP, &apCfg);
