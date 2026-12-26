@@ -45,7 +45,17 @@ export default function App() {
   const [logs, setLogs] = useState<AccessLogEntry[]>([]);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  // İlk yüklemede ve WebSocket her yeniden bağlandığında güncel verileri senkronize et
   useEffect(() => {
+    if (!connected) {
+      // Tarayıcı WS koptuğunda eski "Çevrimiçi" rozeti asılı kalmasın
+      setGatewayOnline(false);
+      setConnectedGateways([]);
+      setApStations([]);
+      return;
+    }
+
+    setGlobalError(null);
     Promise.all([
       apiClient.getLockStatus().then((st) => {
         setGatewayOnline(st.gatewayConnected);
@@ -69,7 +79,7 @@ export default function App() {
           : 'API sunucusuna bağlanılamadı (.env ve tarayıcı şifresini kontrol edin).',
       );
     });
-  }, []);
+  }, [connected]);
 
   useEffect(() => {
     if (!lastMessage) return;
@@ -101,12 +111,22 @@ export default function App() {
       });
     } else if (lastMessage.type === 'GATEWAY_STATUS') {
       const p = lastMessage.payload;
-      setGatewayOnline(Boolean(p.gatewayConnected));
+      const online = Boolean(p.gatewayConnected);
+      setGatewayOnline(online);
       if (Array.isArray(p.connectedGateways)) {
         setConnectedGateways(p.connectedGateways.filter((x): x is string => typeof x === 'string'));
+      } else if (!online) {
+        setConnectedGateways([]);
+      }
+      if (!online) {
+        setApStations([]);
       }
     } else if (lastMessage.type === 'HEARTBEAT') {
       setGatewayOnline(true);
+      if (lastMessage.source) {
+        const src = lastMessage.source;
+        setConnectedGateways((prev) => (prev.includes(src) ? prev : [...prev, src]));
+      }
     } else if (lastMessage.type === 'AP_STATIONS') {
       const p = lastMessage.payload;
       if (Array.isArray(p.stations)) {
@@ -135,6 +155,16 @@ export default function App() {
             : lastMessage.timestamp ?? new Date().toISOString(),
         );
       }
+    } else if (lastMessage.type === 'RULES_UPDATED') {
+      const p = lastMessage.payload;
+      if (Array.isArray(p.devices)) {
+        setDevices(p.devices as AuthorizedDevice[]);
+      }
+      if (Array.isArray(p.rfidCards)) {
+        setRfidCards(p.rfidCards as RfidGuestCard[]);
+      }
+    } else if (lastMessage.type === 'LOGS_CLEARED') {
+      setLogs([]);
     } else if (lastMessage.type === 'ACCESS_EVENT') {
       const p = lastMessage.payload;
       const entry: AccessLogEntry = {
@@ -170,15 +200,24 @@ export default function App() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <span className={`badge ${connected ? 'ok' : 'err'}`}>
-            WS: {connected ? 'Bağlı' : 'Çevrimdışı'}
+            <span className={`live-dot ${connected ? 'online' : 'offline'}`} />
+            WS: {connected ? 'Canlı' : 'Çevrimdışı'}
           </span>
-          <span className={`badge ${gatewayOnline ? 'ok' : 'warn'}`}>
-            ESP-Gateway: {gatewayOnline ? `Çevrimiçi (${connectedGateways.length || 1})` : 'Bekleniyor'}
+          <span className={`badge ${gatewayOnline ? 'ok' : 'err'}`}>
+            <span className={`live-dot ${gatewayOnline ? 'online' : 'offline'}`} />
+            ESP-Gateway:{' '}
+            {gatewayOnline
+              ? `Çevrimiçi${connectedGateways.length ? ` (${connectedGateways.join(', ')})` : ''}`
+              : 'Çevrimdışı'}
           </span>
         </div>
       </header>
 
-      {globalError && <div className="alert alert-err" style={{ marginBottom: 16 }}>{globalError}</div>}
+      {globalError && (
+        <div className="alert alert-err" style={{ marginBottom: 16 }}>
+          {globalError}
+        </div>
+      )}
 
       <nav className="tabs">
         <button

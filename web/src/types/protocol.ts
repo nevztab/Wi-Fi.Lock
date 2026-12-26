@@ -10,7 +10,9 @@ export type WsMessageType =
   | 'TEST_LED_STATE'
   | 'GATEWAY_STATUS'
   | 'AP_STATIONS'
-  | 'GET_AP_STATIONS';
+  | 'GET_AP_STATIONS'
+  | 'RULES_UPDATED'
+  | 'LOGS_CLEARED';
 
 export interface WsEnvelope<T = Record<string, unknown>> {
   type: WsMessageType;

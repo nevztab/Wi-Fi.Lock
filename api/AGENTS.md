@@ -73,5 +73,6 @@ api/
   - **Erişim Logları (`/api/logs`):** `GET ?take=&method=&granted=&q=`, `DELETE`
   - **Test Dizini (`/test`):** `GET /test`, `GET /test/status`, `GET /test/led`, `POST /test/led`, `POST /test/led/toggle`, `WS /test/ws`
   - **WebSocket:** `WS /ws/device`, `WS /ws/dashboard`, `WS /test/ws`
-- **WebSocket Mesajları:** `HEARTBEAT`, `UNLOCK_CMD`, `LOCK_CMD`, `LOCK_STATE`, `ACCESS_EVENT`, `SYNC_RULES`, `TIME_SYNC`, `GATEWAY_STATUS`, `TEST_LED_CMD`, `TEST_LED_STATE`
-- **Son Güncelleme (2026-12-26):** Tam kilit yönetimi API'leri ve kalıcı JSON depo eklendi (`feat/api-web-lock-management`).
+- **WebSocket Mesajları:** `HEARTBEAT`, `UNLOCK_CMD`, `LOCK_CMD`, `LOCK_STATE`, `ACCESS_EVENT`, `SYNC_RULES`, `TIME_SYNC`, `GATEWAY_STATUS`, `AP_STATIONS`, `GET_AP_STATIONS`, `RULES_UPDATED`, `LOGS_CLEARED`, `TEST_LED_CMD`, `TEST_LED_STATE`
+- **Canlılık (Watchdog):** `Services/GatewayWatchdogService.cs` her 5 saniyede bir kontrol yapar; 22 saniyeden uzun süredir sessiz kalan ESP-Gateway soketini düşürüp tüm dashboard'lara anında çevrimdışı (`GATEWAY_STATUS`) ve boş `AP_STATIONS` yayınlar.
+- **Son Güncelleme (2026-12-26):** Gateway watchdog ve tam gerçek zamanlı WebSocket senkronizasyonu eklendi (`feat/realtime-ws-sync`).

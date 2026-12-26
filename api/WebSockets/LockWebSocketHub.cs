@@ -18,8 +18,13 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 {
     private sealed class ManagedSocket(WebSocket socket) : IDisposable
     {
+        private long _lastSeenTicks = DateTime.UtcNow.Ticks;
+
         public WebSocket Socket { get; } = socket;
         public SemaphoreSlim SendLock { get; } = new(1, 1);
+        public DateTime LastSeenUtc => new(Interlocked.Read(ref _lastSeenTicks), DateTimeKind.Utc);
+
+        public void Touch() => Interlocked.Exchange(ref _lastSeenTicks, DateTime.UtcNow.Ticks);
 
         public async Task SendTextAsync(string message, CancellationToken ct)
         {
@@ -75,6 +80,27 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         get { lock (_stationsSync) return _apStations; }
     }
 
+    public async Task PruneStaleGatewaysAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (deviceId, managed) in _devices.ToArray())
+        {
+            var isDead = managed.Socket.State != WebSocketState.Open ||
+                         (now - managed.LastSeenUtc) > timeout;
+            if (!isDead) continue;
+
+            if (_devices.TryRemove(new KeyValuePair<string, ManagedSocket>(deviceId, managed)))
+            {
+                logger.LogWarning(
+                    "ESP-Gateway zaman aşımına uğradı ({Elapsed:F0}s sessiz), düşürülüyor: {DeviceId}",
+                    (now - managed.LastSeenUtc).TotalSeconds,
+                    deviceId);
+                try { managed.Socket.Abort(); } catch { /* yoksay */ }
+                await HandleGatewayOfflineBroadcastsAsync(deviceId, ct);
+            }
+        }
+    }
+
     public async Task HandleDeviceSocketAsync(string deviceId, WebSocket socket, CancellationToken ct)
     {
         using var managed = new ManagedSocket(socket);
@@ -97,12 +123,23 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 
             await ReceiveLoopAsync(socket, async message =>
             {
+                managed.Touch();
                 logger.LogInformation("[DEVICE->{DeviceId}] {Message}", deviceId, message);
-                TryRecordAccessEvent(message);
+
+                var recordedLog = TryRecordAccessEvent(message);
                 TryUpdateLedStateFromDevice(deviceId, message);
                 TryUpdateLockStateFromDevice(deviceId, message);
                 TryUpdateApStationsFromDevice(deviceId, message);
-                await BroadcastToDashboardsAsync(message, ct);
+
+                if (recordedLog is not null)
+                {
+                    // Zenginleştirilmiş (gerçek id ve occurredAtUtc içeren) logu tüm dashboard'lara anlık yayınla
+                    await BroadcastLogAddedAsync(recordedLog, ct);
+                }
+                else
+                {
+                    await BroadcastToDashboardsAsync(message, ct);
+                }
             }, ct);
         }
         catch (WebSocketException ex)
@@ -120,7 +157,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             if (removed)
             {
                 logger.LogInformation("ESP-Gateway ayrıldı: {DeviceId}", deviceId);
-                await BroadcastGatewayStatusAsync(deviceId, false, CancellationToken.None);
+                await HandleGatewayOfflineBroadcastsAsync(deviceId, CancellationToken.None);
             }
             else
             {
@@ -138,11 +175,12 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
 
         try
         {
-            // Yeni bağlanan panele anlık gateway, kilit, hotspot cihazları ve test LED durumunu hemen gönder
+            // Yeni bağlanan panele tüm canlı anlık durumları hemen gönder
             await SendGatewayStatusSnapshotAsync(managed, ct);
             await SendLockStateSnapshotAsync(managed, ct);
             await SendApStationsSnapshotAsync(managed, ct);
             await SendLedStateSnapshotAsync(managed, ct);
+            await SendRulesSnapshotToDashboardAsync(managed, ct);
 
             await ReceiveLoopAsync(socket, async message =>
             {
@@ -316,6 +354,79 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 logger.LogWarning(ex, "SYNC_RULES gönderim hatası");
             }
         }
+
+        // Tüm açık dashboard sekmelerini de anlık olarak güncelle
+        await BroadcastRulesToDashboardsAsync(ct);
+    }
+
+    public Task BroadcastLogsClearedAsync(CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "LOGS_CLEARED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new { cleared = true }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private async Task HandleGatewayOfflineBroadcastsAsync(string deviceId, CancellationToken ct)
+    {
+        if (!HasConnectedGateway)
+        {
+            lock (_stationsSync)
+            {
+                _apStations = new ApStationsSnapshot([], DateTime.UtcNow, "offline");
+            }
+
+            var emptyStationsEnvelope = new
+            {
+                type = "AP_STATIONS",
+                timestamp = DateTime.UtcNow,
+                source = "api",
+                payload = new
+                {
+                    stations = Array.Empty<ApStationInfo>(),
+                    updatedAtUtc = DateTime.UtcNow
+                }
+            };
+            await BroadcastToDashboardsAsync(JsonSerializer.Serialize(emptyStationsEnvelope, JsonOptions), ct);
+        }
+
+        await BroadcastGatewayStatusAsync(deviceId, false, ct);
+    }
+
+    private Task BroadcastRulesToDashboardsAsync(CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "RULES_UPDATED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                devices = store.GetDevices(),
+                rfidCards = store.GetRfidCards()
+            }
+        };
+        return BroadcastToDashboardsAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
+    private Task SendRulesSnapshotToDashboardAsync(ManagedSocket managed, CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "RULES_UPDATED",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new
+            {
+                devices = store.GetDevices(),
+                rfidCards = store.GetRfidCards()
+            }
+        };
+        return managed.SendTextAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
     private Task SendTimeSyncAsync(ManagedSocket managed, CancellationToken ct)
@@ -603,7 +714,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         }
     }
 
-    private void TryRecordAccessEvent(string json)
+    private AccessLogEntry? TryRecordAccessEvent(string json)
     {
         try
         {
@@ -612,7 +723,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 typeProp.GetString() != "ACCESS_EVENT" ||
                 !doc.RootElement.TryGetProperty("payload", out var payload))
             {
-                return;
+                return null;
             }
 
             var method = payload.TryGetProperty("method", out var m) ? m.GetString() ?? "UNKNOWN" : "UNKNOWN";
@@ -621,11 +732,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             var granted = payload.TryGetProperty("granted", out var g) && g.GetBoolean();
             var reason = payload.TryGetProperty("reason", out var re) ? re.GetString() ?? "" : "";
 
-            store.AddLog(method, identifier, rssi, granted, reason);
+            return store.AddLog(method, identifier, rssi, granted, reason);
         }
         catch (JsonException)
         {
-            // Geçersiz JSON loglanıp geçilir
+            return null;
         }
     }
 

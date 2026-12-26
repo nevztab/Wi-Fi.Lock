@@ -31,7 +31,7 @@ export function useLockWebSocket(path = '/test/ws') {
       ws.onclose = () => {
         setConnected(false);
         if (!disposed) {
-          reconnectTimer = window.setTimeout(connect, 3000);
+          reconnectTimer = window.setTimeout(connect, 2000);
         }
       };
       ws.onmessage = (event) => {

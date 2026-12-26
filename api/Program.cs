@@ -2,6 +2,7 @@ using WiFiLock.Api.Config;
 using WiFiLock.Api.Data;
 using WiFiLock.Api.Endpoints;
 using WiFiLock.Api.Middleware;
+using WiFiLock.Api.Services;
 using WiFiLock.Api.WebSockets;
 
 // Yerel geliştirmede api/.env dosyasını yükle (.env asla git'e eklenmez)
@@ -23,6 +24,7 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddSingleton<ILockStore, JsonFileLockStore>();
 builder.Services.AddSingleton<LockWebSocketHub>();
+builder.Services.AddHostedService<GatewayWatchdogService>();
 
 var app = builder.Build();
 
@@ -31,7 +33,7 @@ app.UseCors();
 app.UseMiddleware<BasicAuthMiddleware>();
 app.UseWebSockets(new WebSocketOptions
 {
-    KeepAliveInterval = TimeSpan.FromSeconds(30)
+    KeepAliveInterval = TimeSpan.FromSeconds(15)
 });
 
 // WebSocket: ESP-Gateway bağlantısı (/ws/device)
