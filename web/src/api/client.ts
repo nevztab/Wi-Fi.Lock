@@ -1,5 +1,6 @@
 import type {
   AccessLogEntry,
+  ApStationsResponse,
   AuthorizedDevice,
   DevicePayload,
   LockActionResponse,
@@ -49,6 +50,11 @@ export const apiClient = {
   lockDoor: () => request<LockActionResponse>('/api/lock/lock', { method: 'POST' }),
   syncLockRules: () =>
     request<{ synced: boolean; message: string }>('/api/lock/sync', { method: 'POST' }),
+  getApStations: () => request<ApStationsResponse>('/api/lock/stations'),
+  refreshApStations: () =>
+    request<{ requested: boolean; message: string }>('/api/lock/stations/refresh', {
+      method: 'POST',
+    }),
 
   // Yetkili Wi-Fi Cihazları (/api/devices)
   getDevices: () => request<AuthorizedDevice[]>('/api/devices'),

@@ -23,6 +23,19 @@ public sealed record UnlockLockRequest(
     string? Reason = null
 );
 
+public sealed record ApStationInfo(
+    string MacAddress,
+    int Rssi,
+    string? Ip,
+    DateTime LastSeenUtc
+);
+
+public sealed record ApStationsSnapshot(
+    IReadOnlyList<ApStationInfo> Stations,
+    DateTime? UpdatedAtUtc,
+    string Source
+);
+
 public sealed record AuthorizedDevice(
     int Id,
     string Name,

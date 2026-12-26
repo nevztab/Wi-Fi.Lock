@@ -67,7 +67,7 @@ api/
   - `/ws/device` → `X-Device-Id` + `X-Device-Token` (`DEVICE_AUTH_TOKEN`)
   - Diğer tüm uçlar (`/test*`, `/api*`, `/ws/dashboard`) → Tarayıcı HTTP Basic Auth (`BASIC_AUTH_USER`, `BASIC_AUTH_PASSWORD` — `.env` tanımlı değilse fail-closed `503`).
 - **Mevcut Endpoint'ler:**
-  - **Kilit Yönetimi (`/api/lock/*`):** `GET /api/lock/status`, `POST /api/lock/unlock` (`{ durationMs, reason }`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync` (`TIME_SYNC` + `SYNC_RULES`)
+  - **Kilit Yönetimi (`/api/lock/*`):** `GET /api/lock/status`, `POST /api/lock/unlock` (`{ durationMs, reason }`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync` (`TIME_SYNC` + `SYNC_RULES`), `GET /api/lock/stations`, `POST /api/lock/stations/refresh` (`GET_AP_STATIONS`)
   - **Yetkili Wi-Fi Cihazları (`/api/devices`):** `GET`, `POST`, `PUT /{id}`, `PATCH /{id}/toggle`, `DELETE /{id}` (her değişiklikte otomatik `SYNC_RULES`)
   - **Misafir RFID Kartları (`/api/rfid-cards`):** `GET`, `POST`, `PUT /{id}`, `PATCH /{id}/toggle`, `DELETE /{id}` (her değişiklikte otomatik `SYNC_RULES`)
   - **Erişim Logları (`/api/logs`):** `GET ?take=&method=&granted=&q=`, `DELETE`

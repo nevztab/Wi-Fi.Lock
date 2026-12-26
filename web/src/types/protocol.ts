@@ -8,7 +8,9 @@ export type WsMessageType =
   | 'TIME_SYNC'
   | 'TEST_LED_CMD'
   | 'TEST_LED_STATE'
-  | 'GATEWAY_STATUS';
+  | 'GATEWAY_STATUS'
+  | 'AP_STATIONS'
+  | 'GET_AP_STATIONS';
 
 export interface WsEnvelope<T = Record<string, unknown>> {
   type: WsMessageType;
@@ -79,6 +81,20 @@ export interface AuthorizedDevice {
   rssiThreshold: number;
   isActive: boolean;
   createdAtUtc: string;
+}
+
+export interface ApStationInfo {
+  macAddress: string;
+  rssi: number;
+  ip?: string | null;
+  lastSeenUtc?: string | null;
+}
+
+export interface ApStationsResponse {
+  gatewayConnected: boolean;
+  stations: ApStationInfo[];
+  updatedAtUtc: string | null;
+  source: string;
 }
 
 export interface DevicePayload {

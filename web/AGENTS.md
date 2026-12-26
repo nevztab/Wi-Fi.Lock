@@ -63,7 +63,7 @@ web/
 - **Durum:** React 19 + Vite 6 + TypeScript üzerinde 5 sekmeli tam kilit yönetim paneli (`Kilit Yönetimi`, `Wi-Fi Cihazları`, `Misafir RFID`, `Erişim Logları`, `LED Test`) ve HTTP Basic Auth (yerelde `vite.config.ts`, Cloudflare Pages'te `functions/_middleware.ts`) tamamlandı.
 - **Bileşenler (`src/components/`):**
   - `LockControlTab.tsx` — Canlı `LOCKED/UNLOCKED` durumu, süre seçmeli uzaktan kilit açma, hemen kilitleme, kuralları ESP'ye senkronize etme ve son canlı erişim olayları.
-  - `DevicesTab.tsx` — Yetkili Wi-Fi cihazı ekleme, düzenleme, aktif/pasif toggle, RSSI eşiği ayarlama ve silme.
+  - `DevicesTab.tsx` — Hotspot'a bağlı cihazların canlı listesi (`AP_STATIONS`, anlık RSSI + "Seç & Yetkilendir" / "Hızlı Ekle" / "ESP'den Yenile") ve yetkili Wi-Fi cihazı ekleme, düzenleme, RSSI eşiği ayarlama, aktif/pasif toggle ve silme.
   - `RfidCardsTab.tsx` — Misafir RFID kartı, gün bitmask seçici (`Her Gün`, `Hafta İçi`, `Hafta Sonu` kısayolları), saat aralığı, opsiyonel bitiş tarihi, düzenleme, toggle ve silme.
   - `LogsTab.tsx` — Yöntem, sonuç ve metin aramasıyla log filtreleme, yenileme ve temizleme.
   - `LedTestTab.tsx` — İzole `/test` ESP LED kontrolü ve canlı WebSocket akışı.

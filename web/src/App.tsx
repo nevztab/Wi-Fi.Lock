@@ -8,6 +8,7 @@ import { RfidCardsTab } from './components/RfidCardsTab';
 import { useLockWebSocket } from './hooks/useLockWebSocket';
 import type {
   AccessLogEntry,
+  ApStationInfo,
   AuthorizedDevice,
   LockStateSnapshot,
   RfidGuestCard,
@@ -38,6 +39,8 @@ export default function App() {
   });
 
   const [devices, setDevices] = useState<AuthorizedDevice[]>([]);
+  const [apStations, setApStations] = useState<ApStationInfo[]>([]);
+  const [apStationsUpdatedAt, setApStationsUpdatedAt] = useState<string | null>(null);
   const [rfidCards, setRfidCards] = useState<RfidGuestCard[]>([]);
   const [logs, setLogs] = useState<AccessLogEntry[]>([]);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -51,6 +54,10 @@ export default function App() {
       }),
       apiClient.getTestStatus().then((st) => {
         setLedState(st.led);
+      }),
+      apiClient.getApStations().then((st) => {
+        setApStations(st.stations ?? []);
+        setApStationsUpdatedAt(st.updatedAtUtc);
       }),
       apiClient.getDevices().then(setDevices),
       apiClient.getRfidCards().then(setRfidCards),
@@ -100,6 +107,34 @@ export default function App() {
       }
     } else if (lastMessage.type === 'HEARTBEAT') {
       setGatewayOnline(true);
+    } else if (lastMessage.type === 'AP_STATIONS') {
+      const p = lastMessage.payload;
+      if (Array.isArray(p.stations)) {
+        const parsed: ApStationInfo[] = [];
+        for (const item of p.stations) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = item as Record<string, unknown>;
+          const rawMac =
+            typeof rec.macAddress === 'string'
+              ? rec.macAddress
+              : typeof rec.mac === 'string'
+                ? rec.mac
+                : '';
+          if (!rawMac) continue;
+          parsed.push({
+            macAddress: rawMac.toUpperCase(),
+            rssi: typeof rec.rssi === 'number' ? rec.rssi : -100,
+            ip: typeof rec.ip === 'string' ? rec.ip : null,
+            lastSeenUtc: typeof rec.lastSeenUtc === 'string' ? rec.lastSeenUtc : null,
+          });
+        }
+        setApStations(parsed);
+        setApStationsUpdatedAt(
+          typeof p.updatedAtUtc === 'string'
+            ? p.updatedAtUtc
+            : lastMessage.timestamp ?? new Date().toISOString(),
+        );
+      }
     } else if (lastMessage.type === 'ACCESS_EVENT') {
       const p = lastMessage.payload;
       const entry: AccessLogEntry = {
@@ -195,7 +230,15 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'devices' && <DevicesTab devices={devices} onChanged={setDevices} />}
+      {activeTab === 'devices' && (
+        <DevicesTab
+          devices={devices}
+          apStations={apStations}
+          apStationsUpdatedAt={apStationsUpdatedAt}
+          gatewayOnline={gatewayOnline}
+          onChanged={setDevices}
+        />
+      )}
 
       {activeTab === 'rfid' && <RfidCardsTab cards={rfidCards} onChanged={setRfidCards} />}
 
