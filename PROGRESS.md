@@ -16,7 +16,7 @@
 | Modül | Dizin | Durum | Son Güncelleyen / Branch | Sıradaki Adım |
 | :--- | :--- | :--- | :--- | :--- |
 | Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Ekip feature branch'leri açabilir |
-| ESP #1 (Gateway) | `firmware/esp-gateway/` | `TEST_LED_CMD` / `TEST_LED_STATE` Eklendi (LoLin v3) | `feat/api-web-led-test` | `pio run -t upload` ile canlı LED testi |
+| ESP #1 (Gateway) | `firmware/esp-gateway/` | Canlı WSS + LED Testi Geçti (LoLin v3) | `feat/api-web-led-test` | `esp-lock` ile UART köprüsü testi |
 | ESP #2 (Lock Controller) | `firmware/esp-lock/` | İskelet Hazır (NodeMCU-32 v1.3 / ESP32) | `main` | `SYNC_RULES` NVS + zaman penceresi + RSSI eşleştirme |
 | Backend API | `api/` | `/test` LED API + HTTP Basic Auth Eklendi (.NET 10) | `feat/api-web-led-test` | Canlı ESP LED testi, sonra EF Core & JWT |
 | Web Dashboard | `web/` | HTTP Basic Auth + Canlı LED Test Paneli Eklendi | `feat/api-web-led-test` | `npm install && npm run dev` ile test |
@@ -41,7 +41,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
-| 2026-12-26 | `feat/api-web-led-test` | `esp-gateway` | LoLin v3 `src/main.cpp` içine `TEST_LED_CMD` (GPIO2 aktif LOW kontrolü) ve `TEST_LED_STATE` (`confirmedByDevice: true`) desteği eklendi. |
+| 2026-12-26 | `feat/api-web-led-test` | `esp-gateway` | LoLin v3 `src/main.cpp` içine `TEST_LED_CMD` (GPIO2 aktif LOW), `TEST_LED_STATE` (`confirmedByDevice: true`) ve WS hata logları eklendi; `pio run -t upload` ile canlı Web ↔ API (WSS) ↔ LoLin v3 LED testi başarıyla doğrulandı. |
 | 2026-12-26 | `feat/api-web-led-test` | `api`, `web`, `deploy` | İzole `/test` LED kontrol API'leri (`/test`, `/test/status`, `/test/led`, `/test/led/toggle`, `/test/ws`), canlı WebSocket LED test paneli, hem API hem Web (Vite + Cloudflare Pages Functions) için `.env` tabanlı HTTP Basic Auth, `api/Dockerfile`, `deploy/docker-compose.yml` ve GitHub Actions otomatik Docker dağıtım akışı eklendi. `TEST_LED_CMD` / `TEST_LED_STATE` protokol sözleşmesi `esp-gateway/AGENTS.md` içine not edildi. |
 | 2026-12-26 | `main` | `security` | Public repo güvenliği uygulandı: Tüm şifre, token, API key ve IP adresleri yalnızca `.env` dosyalarında tutulacak şekilde `.gitignore`, tüm `AGENTS.md` dosyaları, `api/` (`DotEnvLoader` + `.env.example`) ve `firmware/*` (`load_env.py` + `.env.example`) güncellendi. |
 | 2026-12-26 | `main` | `all` | İlk monorepo iskeleti kuruldu: `.gitignore`, `firmware/esp-gateway` (LoLin v3), `firmware/esp-lock` (NodeMCU-32 v1.3), `web` (React+Vite+TS) ve `api` (.NET 10 Minimal API, `dotnet build` 0 uyarı / 0 hata ile doğrulandı). |

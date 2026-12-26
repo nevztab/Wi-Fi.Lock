@@ -162,26 +162,7 @@ void setup() {
   Serial.println();
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("[WiFi] Bağlandı, IP: %s | FreeHeap: %u\n",
-                  WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
-    IPAddress resolvedIp;
-    if (WiFi.hostByName(WS_HOST, resolvedIp)) {
-      Serial.printf("[DNS] %s -> %s\n", WS_HOST, resolvedIp.toString().c_str());
-    } else {
-      Serial.printf("[DNS] %s çözümlenemedi!\n", WS_HOST);
-    }
-#if WS_USE_SSL
-    BearSSL::WiFiClientSecure probe;
-    probe.setInsecure();
-    if (probe.connect(WS_HOST, WS_PORT)) {
-      Serial.println(F("[TLS] Probe bağlantısı başarılı!"));
-      probe.stop();
-    } else {
-      char errBuf[128];
-      int errCode = probe.getLastSSLError(errBuf, sizeof(errBuf));
-      Serial.printf("[TLS] Probe başarısız (code=%d): %s\n", errCode, errBuf);
-    }
-#endif
+    Serial.printf("[WiFi] Bağlandı, IP: %s\n", WiFi.localIP().toString().c_str());
   } else {
     Serial.println(F("[WiFi] İlk bağlantıda zaman aşımı, arka planda denenecek."));
   }

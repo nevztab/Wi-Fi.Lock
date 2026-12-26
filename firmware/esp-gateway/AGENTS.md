@@ -57,8 +57,8 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** PlatformIO iskeleti (`platformio.ini`, `load_env.py`, `.env.example`, `src/main.cpp`) ve `TEST_LED_CMD` / `TEST_LED_STATE` desteği hazır. Wi-Fi STA, WebSocket istemcisi (`/ws/device`), `HEARTBEAT`, dahili LED (`GPIO 2`, aktif LOW) test kontrolü ve `esp-lock` UART köprüsü (`19200` baud, D5/D6) çalışır durumda.
-- **Sıradaki Adım:** LoLin v3 kartına `pio run -t upload` ile yüklenip Web Test Paneli ↔ API ↔ LoLin v3 canlı LED testi, ardından `esp-lock` ile UART entegrasyonu yapılacak.
+- **Durum:** PlatformIO projesi (`platformio.ini`, `load_env.py`, `.env.example`, `src/main.cpp`) derlendi, LoLin v3'e (`COM5`) yüklendi ve canlı **Web ↔ Bulut API (WSS) ↔ LoLin v3 LED** uçtan uca testi başarıyla geçti.
+- **Sıradaki Adım:** `esp-lock` (NodeMCU-32 v1.3) ile 3.3V UART köprüsü (`D5/D6 ↔ GPIO16/17`, ortak GND) bağlanıp `UNLOCK_CMD`, `SYNC_RULES`, `TIME_SYNC` ve `ACCESS_EVENT` akışları test edilecek.
 - **Tamamlanan Test Protokolü (`feat/api-web-led-test`):**
   - `TEST_LED_CMD` (`{"payload":{"on":true/false}}`) alınır → `GPIO 2` (aktif LOW: `on=true` → `LOW`, `on=false` → `HIGH`) güncellenir → `TEST_LED_STATE` (`{"payload":{"on":true/false,"confirmedByDevice":true}}`) geri gönderilir.
 - **Son Güncelleme (2026-12-26):** `TEST_LED_CMD` / `TEST_LED_STATE` desteği `src/main.cpp` içine eklendi.
