@@ -78,8 +78,7 @@
   - MFRC522 RFID kart UID + `expiresAtUtc` + gün bitmask + saat aralığı doğrulaması.
   - Dahili mavi LED (`GPIO 2`) röle durumunu (`GPIO 26`) aynalar.
 - **Sıradaki Adım:** Gerçek kapı prototipinde telefonla SoftAP RSSI eşik kalibrasyonu ve fiziksel MFRC522 RFID kart + zaman penceresi saha testleri yapılacak.
-- **TODO (Hotspot Bağlı Cihaz Listesi — `feat/esp-lock-rssi-calibration`):**
-  - `AP_STATIONS` (`esp-lock` → `esp-gateway` → API → Web): SoftAP'a bağlı cihazlar değiştikçe, periyodik olarak (ör. 2–3 sn) veya `GET_AP_STATIONS` komutu geldiğinde gönderilmelidir:
-    `{"type":"AP_STATIONS","source":"esp-lock-01","payload":{"stations":[{"macAddress":"AA:BB:CC:DD:EE:FF","rssi":-42,"ip":"192.168.4.2"}]}}` *(ip alanı opsiyoneldir)*
-  - `GET_AP_STATIONS` (API/Web → `esp-gateway` → `esp-lock`): Web panelindeki "ESP'den Yenile" butonuna basıldığında gelir; `esp-lock` anında güncel `AP_STATIONS` listesini geri göndermelidir.
-- **Son Güncelleme (2026-12-26):** `AP_STATIONS` / `GET_AP_STATIONS` protokol sözleşmesi eklendi.
+- **Tamamlanan Hotspot Canlı Cihaz Listesi (`feat/esp-lock-rssi-calibration`):**
+  - `AP_STATIONS` (`esp-lock` → `esp-gateway` → API → Web): Cihaz bağlandığında/ayrıldığında anında, bağlı cihaz varken 3 saniyede bir ve `GET_AP_STATIONS` geldiğinde hemen `macAddress` + `rssi` listesi gönderilir.
+  - SoftAP Kanal 6 (`HT20`, `15 dBm`) ve 3 örneklik RSSI hareketli ortalama eklendi.
+- **Son Güncelleme (2026-12-26):** `AP_STATIONS` / `GET_AP_STATIONS` ve 3 örneklik RSSI hareketli ortalama implemente edildi.

@@ -35,6 +35,7 @@ static constexpr uint32_t DEFAULT_UNLOCK_MS      = 4000;
 static constexpr uint32_t MIN_UNLOCK_MS          = 1000;
 static constexpr uint32_t MAX_UNLOCK_MS          = 10000;
 static constexpr uint32_t RSSI_CHECK_MS          = 1000;
+static constexpr uint32_t AP_STATIONS_REPORT_MS  = 3000;
 static constexpr uint32_t PROXIMITY_COOLDOWN_MS  = 10000;
 static constexpr uint32_t RFID_COOLDOWN_MS       = 2500;
 
@@ -42,6 +43,9 @@ struct DeviceRule {
   String macAddress;
   int rssiThreshold;
   unsigned long lastTriggeredMs;
+  int rssiSamples[3];
+  uint8_t sampleCount;
+  uint8_t sampleIndex;
 };
 
 struct RfidRule {
@@ -62,7 +66,12 @@ bool isUnlocked = false;
 unsigned long unlockStartedMs = 0;
 uint32_t currentUnlockDurationMs = DEFAULT_UNLOCK_MS;
 unsigned long lastRssiCheckMs = 0;
+unsigned long lastApStationsReportMs = 0;
+unsigned long lastRfidPollMs  = 0;
 unsigned long lastRfidReadMs  = 0;
+unsigned long lastUnknownStaLogMs = 0;
+int lastReportedStationCount = -1;
+volatile bool apStationsDirty = false;
 
 bool timeSynced = false;
 int64_t syncedEpochUtc = 0;
@@ -141,6 +150,34 @@ void publishAccessEvent(const char* method, const String& identifier, bool grant
   sendToGateway(doc);
 }
 
+void publishApStations() {
+  wifi_sta_list_t staList;
+  if (esp_wifi_ap_get_sta_list(&staList) != ESP_OK) {
+    return;
+  }
+
+  JsonDocument doc;
+  doc["type"] = "AP_STATIONS";
+  doc["source"] = "esp-lock-01";
+  JsonArray stations = doc["payload"]["stations"].to<JsonArray>();
+
+  for (int i = 0; i < staList.num; i++) {
+    const wifi_sta_info_t& sta = staList.sta[i];
+    char macStr[18];
+    snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
+             sta.mac[0], sta.mac[1], sta.mac[2], sta.mac[3], sta.mac[4], sta.mac[5]);
+
+    JsonObject item = stations.add<JsonObject>();
+    item["macAddress"] = macStr;
+    item["rssi"] = sta.rssi;
+  }
+
+  lastReportedStationCount = staList.num;
+  lastApStationsReportMs = millis();
+  apStationsDirty = false;
+  sendToGateway(doc);
+}
+
 void triggerUnlock(const char* reason, uint32_t durationMs = DEFAULT_UNLOCK_MS) {
   if (durationMs < MIN_UNLOCK_MS) durationMs = MIN_UNLOCK_MS;
   if (durationMs > MAX_UNLOCK_MS) durationMs = MAX_UNLOCK_MS;
@@ -180,6 +217,11 @@ void applyRulesFromJsonObject(JsonObjectConst payload, bool saveToNvs) {
       rule.macAddress.toUpperCase();
       rule.rssiThreshold = d["rssiThreshold"] | PROXIMITY_RSSI_THRESHOLD;
       rule.lastTriggeredMs = 0;
+      rule.rssiSamples[0] = -100;
+      rule.rssiSamples[1] = -100;
+      rule.rssiSamples[2] = -100;
+      rule.sampleCount = 0;
+      rule.sampleIndex = 0;
       authorizedDevices.push_back(rule);
     }
   }
@@ -240,24 +282,49 @@ void checkConnectedStationsProximity() {
     snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
              sta.mac[0], sta.mac[1], sta.mac[2], sta.mac[3], sta.mac[4], sta.mac[5]);
 
-    Serial.printf("[AP] İstasyon: %s | RSSI: %d dBm\n", macStr, sta.rssi);
-
+    bool matchedAuthorized = false;
     for (auto& dev : authorizedDevices) {
       if (dev.macAddress.equalsIgnoreCase(macStr)) {
-        if (sta.rssi >= dev.rssiThreshold &&
+        matchedAuthorized = true;
+        dev.rssiSamples[dev.sampleIndex] = sta.rssi;
+        dev.sampleIndex = (dev.sampleIndex + 1) % 3;
+        if (dev.sampleCount < 3) dev.sampleCount++;
+
+        int sum = 0;
+        for (uint8_t s = 0; s < dev.sampleCount; s++) {
+          sum += dev.rssiSamples[s];
+        }
+        int avgRssi = sum / dev.sampleCount;
+
+        Serial.printf("[AP] Yetkili: %s | RSSI: %d dBm | Ort(%u): %d dBm | Eşik: %d dBm\n",
+                      macStr, sta.rssi, dev.sampleCount, avgRssi, dev.rssiThreshold);
+
+        if (dev.sampleCount >= 2 && avgRssi >= dev.rssiThreshold &&
             (dev.lastTriggeredMs == 0 || now - dev.lastTriggeredMs >= PROXIMITY_COOLDOWN_MS)) {
           dev.lastTriggeredMs = now;
           triggerUnlock("WIFI_PROXIMITY", DEFAULT_UNLOCK_MS);
-          publishAccessEvent("WIFI_PROXIMITY", macStr, true, "AUTHORIZED_PROXIMITY", sta.rssi, true);
+          publishAccessEvent("WIFI_PROXIMITY", macStr, true, "AUTHORIZED_PROXIMITY", avgRssi, true);
         }
         break;
+      }
+    }
+    if (!matchedAuthorized) {
+      Serial.printf("[AP] İstasyon: %s | RSSI: %d dBm (kayıtsız)\n", macStr, sta.rssi);
+      if (lastUnknownStaLogMs == 0 || now - lastUnknownStaLogMs >= PROXIMITY_COOLDOWN_MS) {
+        lastUnknownStaLogMs = now;
+        publishAccessEvent("WIFI_PROXIMITY", macStr, false, "UNREGISTERED_DEVICE", sta.rssi, true);
       }
     }
   }
 }
 
 void checkRfidReader() {
-  if (millis() - lastRfidReadMs < RFID_COOLDOWN_MS) {
+  unsigned long now = millis();
+  if (now - lastRfidPollMs < 200) {
+    return;
+  }
+  lastRfidPollMs = now;
+  if (now - lastRfidReadMs < RFID_COOLDOWN_MS) {
     return;
   }
   if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
@@ -343,6 +410,8 @@ void handleGatewayCommand(const String& rawJson) {
     if (!payload.isNull()) {
       applyRulesFromJsonObject(payload, true);
     }
+  } else if (strcmp(type, "GET_AP_STATIONS") == 0) {
+    publishApStations();
   } else if (strcmp(type, "TIME_SYNC") == 0) {
     int64_t epoch = payload["epochUtc"] | 0LL;
     if (epoch > 1700000000LL) {
@@ -389,10 +458,28 @@ void setup() {
   Serial.println(F("[RFID] MFRC522 hazır"));
 
   WiFi.mode(WIFI_AP);
-  bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD);
-  Serial.printf("[AP] Hotspot %s | SSID: %s | IP: %s\n",
+  WiFi.setSleep(false);
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
+      Serial.println(F("[AP] Yeni bir cihaz hotspot'a bağlandı!"));
+      apStationsDirty = true;
+    } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+      Serial.println(F("[AP] Bir cihaz hotspot'tan ayrıldı."));
+      apStationsDirty = true;
+    } else if (event == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) {
+      Serial.println(F("[AP] Bağlanan cihaza IP atandı!"));
+      apStationsDirty = true;
+    }
+  });
+  bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, 6, 0, 4);
+  esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
+  WiFi.setTxPower(WIFI_POWER_15dBm);
+  wifi_config_t apCfg;
+  esp_wifi_get_config(WIFI_IF_AP, &apCfg);
+  Serial.printf("[AP] Hotspot %s | SSID: '%s' | Kanal: %d | TX: 15dBm | IP: %s\n",
                 apOk ? "aktif" : "hatalı",
-                AP_SSID,
+                reinterpret_cast<const char*>(apCfg.ap.ssid),
+                apCfg.ap.channel,
                 WiFi.softAPIP().toString().c_str());
 
   publishLockState(false, "BOOT");
@@ -407,5 +494,12 @@ void loop() {
   if (now - lastRssiCheckMs >= RSSI_CHECK_MS) {
     lastRssiCheckMs = now;
     checkConnectedStationsProximity();
+  }
+
+  int currentStaCount = WiFi.softAPgetStationNum();
+  if (apStationsDirty ||
+      currentStaCount != lastReportedStationCount ||
+      (currentStaCount > 0 && now - lastApStationsReportMs >= AP_STATIONS_REPORT_MS)) {
+    publishApStations();
   }
 }
