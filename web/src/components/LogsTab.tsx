@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiClient } from '../api/client';
 import type { AccessLogEntry } from '../types/protocol';
 
@@ -13,10 +13,29 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const handleFilter = async () => {
+  // Canlı WebSocket akışı üstünde anlık filtreleme (yeni log geldikçe sayfa yenilemeden görünür)
+  const filteredLogs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return logs.filter((log) => {
+      if (method && log.method.toUpperCase() !== method) return false;
+      if (granted === 'true' && !log.granted) return false;
+      if (granted === 'false' && log.granted) return false;
+      if (
+        q &&
+        !log.identifier.toLowerCase().includes(q) &&
+        !log.reason.toLowerCase().includes(q) &&
+        !log.method.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [logs, method, granted, query]);
+
+  const handleRefreshFromServer = async () => {
     setBusy(true);
     try {
-      const next = await apiClient.getLogs({ take: 100, method, granted, q: query });
+      const next = await apiClient.getLogs({ take: 200 });
       onLogsReplaced(next);
     } finally {
       setBusy(false);
@@ -38,10 +57,18 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
     <main className="stack">
       <section className="card">
         <div className="row-between" style={{ marginBottom: 14 }}>
-          <h3 style={{ margin: 0 }}>Erişim Günlüğü ({logs.length})</h3>
+          <div>
+            <h3 style={{ margin: 0 }}>
+              Erişim Günlüğü — Canlı ({filteredLogs.length} / {logs.length})
+            </h3>
+          </div>
           <div className="btn-row">
-            <button className="btn btn-secondary btn-sm" onClick={handleFilter} disabled={busy}>
-              Yenile
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleRefreshFromServer}
+              disabled={busy}
+            >
+              Sunucudan Eşitle
             </button>
             <button className="btn btn-danger btn-sm" onClick={handleClear} disabled={busy}>
               Logları Temizle
@@ -69,13 +96,9 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-
-          <button className="btn" onClick={handleFilter} disabled={busy}>
-            Filtrele
-          </button>
         </div>
 
-        {logs.length === 0 ? (
+        {filteredLogs.length === 0 ? (
           <p className="muted" style={{ marginBottom: 0 }}>
             Eşleşen erişim kaydı bulunamadı.
           </p>
@@ -94,7 +117,7 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((log) => (
+                {filteredLogs.map((log) => (
                   <tr key={log.id}>
                     <td className="muted">{log.id}</td>
                     <td>{new Date(log.occurredAtUtc).toLocaleString('tr-TR')}</td>
