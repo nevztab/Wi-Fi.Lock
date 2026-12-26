@@ -71,10 +71,11 @@
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** PlatformIO iskeleti oluşturuldu (`platformio.ini`, `src/main.cpp`, `include/secrets.example.h`). SoftAP, `esp_wifi_ap_get_sta_list` ile RSSI okuma, MFRC522 RFID okuma, fail-secure röle + otomatik kilitleme (`4000 ms`) ve `Serial2` gateway köprüsü hazır.
-- **Sıradaki Adım:** `SYNC_RULES` (NVS kaydı), `TIME_SYNC` (yerel saat), yetkili MAC moving-average + cooldown ve RFID zaman penceresi doğrulaması implemente edilecek; `pio run` ile doğrulanacak.
-- **TODO (Kilit Yönetimi Protokol Sözleşmesi — `feat/api-web-lock-management`):**
-  - `UNLOCK_CMD`: `{"type":"UNLOCK_CMD","timestamp":"...","source":"api","payload":{"requestedBy":"dashboard","durationMs":4000,"reason":"REMOTE_UNLOCK"}}` — `durationMs` (1000–10000 ms) varsa bu süre kadar açık tutup otomatik kilitlemeli, `LOCK_STATE` (`UNLOCKED` ve ardından `LOCKED`/`AUTO_RELOCK`) göndermelidir.
-  - `LOCK_CMD`: `{"type":"LOCK_CMD","timestamp":"...","source":"api","payload":{"requestedBy":"dashboard"}}` — Röleyi hemen kapatıp `LOCK_STATE` (`LOCKED`, `reason: "REMOTE_LOCK"`) göndermelidir.
-  - `SYNC_RULES`: Yalnızca `isActive: true` olan cihazlar (`macAddress`, `rssiThreshold`) ve RFID kartlar (`cardUid`, `allowedDaysMask`, `startTimeLocal`, `endTimeLocal`, `expiresAtUtc`) gönderilir.
-- **Son Güncelleme (2026-12-26):** PlatformIO başlangıç kodu ve kilit yönetimi protokol sözleşmesi eklendi.
+- **Durum:** Tam kilit yönetimi protokolü `src/main.cpp` içine implemente edildi ve `pio run` ile doğrulandı (`nodemcu-32s`, 0 hata / 0 uyarı, RAM %13.4, Flash %60.3).
+  - `UNLOCK_CMD` (`durationMs` 1000–10000 ms + otomatik kilitleme) ve `LOCK_CMD` (anında kilitleme) + `LOCK_STATE` (`confirmedByDevice: true`) onayı.
+  - `SYNC_RULES` (NVS `Preferences` kalıcı önbelleği) ve `TIME_SYNC` (yerel UTC+3 saat hesaplaması).
+  - SoftAP bağlı cihaz MAC + RSSI eşiği + 10 sn cooldown ile otomatik kilit açma ve `ACCESS_EVENT` bildirimi.
+  - MFRC522 RFID kart UID + `expiresAtUtc` + gün bitmask + saat aralığı doğrulaması.
+  - Dahili mavi LED (`GPIO 2`) röle durumunu (`GPIO 26`) aynalar.
+- **Sıradaki Adım:** NodeMCU-32 v1.3'e yüklenip LoLin v3 ile 3 kablolu UART bağlantısı (`D6↔GPIO16`, `D5↔GPIO17`, `GND↔GND`) üzerinden canlı Web → API → LoLin v3 → NodeMCU-32 → Röle testi yapılacak.
+- **Son Güncelleme (2026-12-26):** Tam `esp-lock` protokolü eklendi ve `pio run` ile derlendi.
