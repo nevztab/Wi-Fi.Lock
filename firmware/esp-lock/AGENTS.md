@@ -87,4 +87,6 @@
     - **2 kısa flaş / 2 sn:** `ERR_NO_TIME` — `TIME_SYNC` henüz alınmadı (UART bağlantısını kontrol et).
     - **3 kısa flaş / 2 sn:** `ERR_NO_RULES` — `TIME_SYNC` var ama yetkili cihaz/RFID kuralı boş.
     - **1 kısa flaş / 2 sn:** `OK` — Kilitli, saat ve kurallar hazır.
-- **Son Güncelleme (2026-12-26):** 1 sn canlı `AP_STATIONS` akışı, kopmada RSSI sıfırlama ve LED hata kodları eklendi.
+  - **Buzzer (`GPIO 25`, Non-Blocking):** Açılışta 1 kısa bip, kilit açılışında 2 neşeli bip, erişim reddedildiğinde (`CARD_NOT_REGISTERED`, `OUTSIDE_ALLOWED_SCHEDULE`, `CARD_EXPIRED`, `REASON_TIME_UNSYNCED`) 1 uzun uyarı bipi (`480 ms`) çalar.
+  - **MFRC522 Açılış Kontrolü:** `VersionReg` okunarak SPI bağlantı sağlığı seri portta loglanır (`0x91`/`0x92` normal, `0x00`/`0xFF` kablo hatası).
+- **Son Güncelleme (2026-12-27):** Non-blocking buzzer (`GPIO 25`) ses desenleri ve MFRC522 açılış bağlantı doğrulaması eklendi.

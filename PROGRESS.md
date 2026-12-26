@@ -43,6 +43,10 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway`, `esp-lock` | UART hızı `9600` baud'a çekildi, `esp-lock` TX kuyruğu `350 ms` aralığa ayarlandı, `esp-gateway` tarafına ASCII/JSON (`isValidJsonMessage`) doğrulaması ve `256/256` `SoftwareSerial` tamponu eklendi; canlı RFID + buzzer + başarılı giriş logu testi doğrulandı. |
+| 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway` | İnternet/WS kopmasında `ACCESS_EVENT` ve `LOCK_STATE` olaylarını saklayıp yeniden bağlanınca topluca (`120 ms` aralıkla) API'ye yükleyen 15 olaylık çevrimdışı (offline) kuyruk eklendi. |
+| 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway`, `esp-lock` | Başarılı giriş loglarının kaybolmasına yol açan UART tampon taşması çözüldü: LoLin v3 `SoftwareSerial` RX 1024 B + `BOOT` anında `TIME_SYNC`/`SYNC_RULES` otomatik yeniden gönderimi; ESP32 `Serial2` RX 2048 B + 150 ms aralıklı non-blocking TX kuyruğu + gece yarısı aşan RFID saat aralığı desteği eklendi; her iki firmware 0 hata ile derlendi. |
+| 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-lock` | `GPIO 25` non-blocking buzzer ses geri bildirimleri (açılış, izinli 2 bip, reddedildi uzun bip) ve MFRC522 `VersionReg` açılış SPI doğrulaması eklendi; `pio run` ile derlendi. |
 | 2026-12-27 | `main` | `esp-lock` | Hedef kart harici antenli **ESP32-WROOM-32U (`esp32dev`)** olarak güncellendi (`platformio.ini`, `src/main.cpp`, `AGENTS.md`). |
 | 2026-12-26 | `main` | `esp-lock` | SoftAP Wi-Fi menzili maksimuma çıkarıldı (`WIFI_POWER_19_5dBm`, `11B|11G|11N`, `HT20`, `WIFI_PS_NONE`, `inactive_time=10 sn`); `pio run` ile derlendi. |
 | 2026-12-26 | `main` | `esp-lock` | Yakınlık kontrolüne `insideZone` tek-tetikleme mantığı (eşiğin altına düşünce veya kopunca sıfırlanır) ve ağdan düşen cihazların 6 saniyede listeden temizlenmesi için `esp_wifi_set_inactive_time(WIFI_IF_AP, 6)` eklendi; `pio run -t upload` ile yüklendi. |

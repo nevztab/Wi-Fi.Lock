@@ -50,14 +50,14 @@
 - **Blocking Kod Yazma:** `delay()` yerine `millis()` tabanlı non-blocking zamanlayıcılar kullan; WebSocket `loop()` çağrısı ve ESP8266 watchdog'u kesintiye uğramamalı.
 - **RAM Yönetimi (ESP8266):** ESP8266 sınırlı heap'e (~80 KB) sahiptir; `String` parçalanmasından (fragmentation) kaçın, sabit boyutlu buffer ve `JsonDocument` kullan. TLS (`wss://`) kullanılırsa BearSSL bellek bütçesine dikkat et.
 - **Sırlar & IP Adresleri (PUBLIC REPO):** Wi-Fi SSID/şifre, bulut sunucu IP/domain ve `DEVICE_TOKEN` yalnızca `firmware/esp-gateway/.env` dosyasında tutulur (`load_env.py` ile derleme anında yüklenir). `.env` dosyası `.gitignore` içindedir ve ASLA commit edilmez; repo'da yalnızca `.env.example` yer alır.
-- **Protokol Dayanıklılığı:** `esp-lock` ile haberleşmede satır sonu (`\n`) ile ayrılmış JSON mesajları kullan (baud: `9600` veya `19200` — SoftwareSerial için kararlı hız); bozuk/eksik satırları güvenle düşür ve logla.
+- **Protokol Dayanıklılığı:** `esp-lock` ile haberleşmede satır sonu (`\n`) ile ayrılmış JSON mesajları kullan (baud: `9600` — ESP8266 `SoftwareSerial` için en kararlı hız); bozuk UTF-8 / yarım JSON satırları `isValidJsonMessage()` ile elenir, WebSocket'e asla bozuk frame gönderilmez.
 - **Derleme Kontrolü:** Değişiklik sonrası `pio run` ile derlemenin geçtiğini doğrula.
 
 ---
 
 ## 5. Mevcut Durum & Son Değişiklikler
 
-- **Durum:** Gerçek zamanlı WSS + `GatewayWatchdogService` uyumlu (8 sn heartbeat + WS ping/pong), kayıpsız parçalı UART `SYNC_RULES` iletimi ve GPIO2 LED hata kodları eklendi.
+- **Durum:** Gerçek zamanlı WSS + `GatewayWatchdogService` uyumlu (8 sn heartbeat + WS ping/pong), 1024 B `SoftwareSerial` RX + kayıpsız parçalı UART `SYNC_RULES` iletimi, `BOOT` anında `TIME_SYNC`/`SYNC_RULES` otomatik geri gönderimi, 25 olaylık çevrimdışı (offline) önbellek kuyruğu (`ACCESS_EVENT`/`LOCK_STATE`) ve GPIO2 LED hata kodları eklendi.
 - **LoLin v3 Dahili LED (`GPIO 2`, Aktif LOW) Durum / Hata Kodları:**
   - **Hızlı sürekli flaş (150 ms):** `ERR_WIFI` — Wi-Fi bağlı değil.
   - **2 kısa flaş / 2 sn:** `ERR_WS` — Wi-Fi var, Bulut WebSocket bağlı değil.
