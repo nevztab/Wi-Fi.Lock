@@ -1,20 +1,44 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
-import type { AuthorizedDevice } from '../types/protocol';
+import type { ApStationInfo, AuthorizedDevice } from '../types/protocol';
 
 interface Props {
   devices: AuthorizedDevice[];
+  apStations: ApStationInfo[];
+  apStationsUpdatedAt: string | null;
+  gatewayOnline: boolean;
   onChanged: (next: AuthorizedDevice[]) => void;
 }
 
-export function DevicesTab({ devices, onChanged }: Props) {
+function getSignalBadge(rssi: number): { label: string; cls: string } {
+  if (rssi >= -45) return { label: 'Çok Yakın', cls: 'ok' };
+  if (rssi >= -60) return { label: 'Yakın', cls: 'ok' };
+  if (rssi >= -72) return { label: 'Orta', cls: 'warn' };
+  return { label: 'Uzak', cls: 'err' };
+}
+
+function clampThreshold(rssi: number): number {
+  return Math.max(-80, Math.min(-25, rssi - 3));
+}
+
+export function DevicesTab({
+  devices,
+  apStations,
+  apStationsUpdatedAt,
+  gatewayOnline,
+  onChanged,
+}: Props) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [macAddress, setMacAddress] = useState('');
   const [rssiThreshold, setRssiThreshold] = useState(-45);
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stationMsg, setStationMsg] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const resetForm = () => {
     setEditingId(null);
@@ -24,13 +48,71 @@ export function DevicesTab({ devices, onChanged }: Props) {
     setIsActive(true);
   };
 
-  const startEdit = (d: AuthorizedDevice) => {
+  const startEdit = (d: AuthorizedDevice, overrideRssi?: number) => {
     setEditingId(d.id);
     setName(d.name);
     setMacAddress(d.macAddress);
-    setRssiThreshold(d.rssiThreshold);
+    setRssiThreshold(overrideRssi !== undefined ? clampThreshold(overrideRssi) : d.rssiThreshold);
     setIsActive(d.isActive);
     setMsg(null);
+    nameInputRef.current?.focus();
+  };
+
+  const selectStationForAuth = (st: ApStationInfo) => {
+    const existing = devices.find((d) => d.macAddress.toUpperCase() === st.macAddress.toUpperCase());
+    if (existing) {
+      startEdit(existing, st.rssi);
+      setMsg({
+        ok: true,
+        text: `"${existing.name}" formu canlı RSSI (${st.rssi} dBm) baz alınarak dolduruldu.`,
+      });
+      return;
+    }
+
+    setEditingId(null);
+    setMacAddress(st.macAddress.toUpperCase());
+    setRssiThreshold(clampThreshold(st.rssi));
+    setName(`Cihaz-${st.macAddress.slice(-5).replace(':', '')}`);
+    setIsActive(true);
+    setMsg({
+      ok: true,
+      text: `${st.macAddress} (${st.rssi} dBm) seçildi. İstersen cihaz adını ve eşiği düzenleyip "Cihaz Ekle" butonuna bas.`,
+    });
+    nameInputRef.current?.focus();
+  };
+
+  const handleQuickAuthorize = async (st: ApStationInfo) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const created = await apiClient.createDevice({
+        name: `Cihaz-${st.macAddress.slice(-5).replace(':', '')}`,
+        macAddress: st.macAddress.toUpperCase(),
+        rssiThreshold: clampThreshold(st.rssi),
+      });
+      onChanged([created, ...devices]);
+      setMsg({
+        ok: true,
+        text: `${created.macAddress} hızlı yetkilendirildi (${created.rssiThreshold} dBm) ve ESP'ye senkronize edildi.`,
+      });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Yetkilendirme başarısız.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRefreshStations = async () => {
+    setRefreshing(true);
+    setStationMsg(null);
+    try {
+      const res = await apiClient.refreshApStations();
+      setStationMsg(res.message);
+    } catch (err) {
+      setStationMsg(err instanceof Error ? err.message : 'Liste yenilenemedi.');
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -96,13 +178,124 @@ export function DevicesTab({ devices, onChanged }: Props) {
   return (
     <main className="stack">
       <section className="card">
+        <div className="row-between" style={{ marginBottom: 12 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Hotspot&apos;a Bağlı Cihazlar (Canlı — {apStations.length})</h3>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              ESP32 SoftAP ağına bağlı cihazları ve anlık RSSI değerlerini görüp tek tıkla yetkilendirebilirsin.
+              {apStationsUpdatedAt
+                ? ` Son güncelleme: ${new Date(apStationsUpdatedAt).toLocaleTimeString('tr-TR')}`
+                : ''}
+            </p>
+          </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={handleRefreshStations}
+            disabled={refreshing || !gatewayOnline}
+          >
+            {refreshing ? 'İsteniyor...' : "ESP'den Yenile"}
+          </button>
+        </div>
+
+        {stationMsg && (
+          <div className="alert alert-ok" style={{ marginBottom: 12, marginTop: 0 }}>
+            {stationMsg}
+          </div>
+        )}
+
+        {apStations.length === 0 ? (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            {gatewayOnline
+              ? "Şu anda ESP32 Hotspot'una bağlı cihaz görünmüyor (veya ESP henüz AP_STATIONS göndermedi)."
+              : 'ESP-Gateway çevrimdışı; bağlandığında hotspot cihazları burada canlı listelenecek.'}
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>MAC Adresi</th>
+                  <th>Canlı RSSI</th>
+                  <th>IP</th>
+                  <th>Yetki Durumu</th>
+                  <th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apStations.map((st) => {
+                  const matched = devices.find(
+                    (d) => d.macAddress.toUpperCase() === st.macAddress.toUpperCase(),
+                  );
+                  const sig = getSignalBadge(st.rssi);
+                  return (
+                    <tr key={st.macAddress}>
+                      <td>
+                        <code>{st.macAddress}</code>
+                      </td>
+                      <td>
+                        <strong>{st.rssi} dBm</strong>{' '}
+                        <span className={`badge ${sig.cls}`} style={{ marginLeft: 6 }}>
+                          {sig.label}
+                        </span>
+                      </td>
+                      <td className="muted">{st.ip || '—'}</td>
+                      <td>
+                        {matched ? (
+                          <span className={`badge ${matched.isActive ? 'ok' : 'warn'}`}>
+                            Yetkili: {matched.name} ({matched.rssiThreshold} dBm)
+                          </span>
+                        ) : (
+                          <span className="badge err">Yetkisiz</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="btn-row">
+                          {matched ? (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => selectStationForAuth(st)}
+                              disabled={busy}
+                            >
+                              Eşiği Bu RSSI&apos;ye Göre Düzenle
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                className="btn btn-ok btn-sm"
+                                onClick={() => selectStationForAuth(st)}
+                                disabled={busy}
+                              >
+                                Seç &amp; Yetkilendir
+                              </button>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleQuickAuthorize(st)}
+                                disabled={busy}
+                              >
+                                Hızlı Ekle
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
         <h3 style={{ marginTop: 0 }}>
-          {editingId === null ? 'Yeni Yetkili Wi-Fi Cihazı Ekle' : 'Cihazı Düzenle'}
+          {editingId === null ? 'Yetkili Wi-Fi Cihazı Ekle' : 'Cihazı Düzenle'}
         </h3>
         <form onSubmit={handleSubmit} className="form-grid">
           <label className="field">
             <span>Cihaz Adı</span>
             <input
+              ref={nameInputRef}
               className="input"
               required
               placeholder="ör. Ahmet'in Telefonu"

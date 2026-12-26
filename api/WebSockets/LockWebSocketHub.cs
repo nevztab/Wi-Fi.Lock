@@ -26,6 +26,9 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     private readonly object _lockSync = new();
     private LockStateSnapshot _lockState = new("LOCKED", "INIT", "system", null, null, false);
 
+    private readonly object _stationsSync = new();
+    private ApStationsSnapshot _apStations = new([], null, "init");
+
     public bool HasConnectedGateway => _devices.Values.Any(s => s.State == WebSocketState.Open);
 
     public IReadOnlyList<string> ConnectedGateways =>
@@ -41,6 +44,11 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
     public LockStateSnapshot CurrentLockState
     {
         get { lock (_lockSync) return _lockState; }
+    }
+
+    public ApStationsSnapshot CurrentApStations
+    {
+        get { lock (_stationsSync) return _apStations; }
     }
 
     public async Task HandleDeviceSocketAsync(string deviceId, WebSocket socket, CancellationToken ct)
@@ -60,6 +68,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 TryRecordAccessEvent(message);
                 TryUpdateLedStateFromDevice(deviceId, message);
                 TryUpdateLockStateFromDevice(deviceId, message);
+                TryUpdateApStationsFromDevice(deviceId, message);
                 await BroadcastToDashboardsAsync(message, ct);
             }, ct);
         }
@@ -77,9 +86,10 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         _dashboards[clientId] = socket;
         logger.LogInformation("Dashboard istemcisi bağlandı: {ClientId}", clientId);
 
-        // Yeni bağlanan panele anlık gateway, kilit ve test LED durumunu hemen gönder
+        // Yeni bağlanan panele anlık gateway, kilit, hotspot cihazları ve test LED durumunu hemen gönder
         await SendGatewayStatusSnapshotAsync(socket, ct);
         await SendLockStateSnapshotAsync(socket, ct);
+        await SendApStationsSnapshotAsync(socket, ct);
         await SendLedStateSnapshotAsync(socket, ct);
 
         try
@@ -192,6 +202,18 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             }
         }
         return anySent;
+    }
+
+    public Task<bool> RequestApStationsAsync(CancellationToken ct)
+    {
+        var envelope = new
+        {
+            type = "GET_AP_STATIONS",
+            timestamp = DateTime.UtcNow,
+            source = "api",
+            payload = new { requestedBy = "dashboard" }
+        };
+        return SendToDevicesAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
     }
 
     public async Task<(bool DeliveredToGateway, TestLedSnapshot State)> SendTestLedCommandAsync(
@@ -331,6 +353,23 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
         return SendTextAsync(socket, BuildLockStateEnvelope(CurrentLockState), ct);
     }
 
+    private Task SendApStationsSnapshotAsync(WebSocket socket, CancellationToken ct)
+    {
+        var snap = CurrentApStations;
+        var envelope = new
+        {
+            type = "AP_STATIONS",
+            timestamp = snap.UpdatedAtUtc ?? DateTime.UtcNow,
+            source = snap.Source,
+            payload = new
+            {
+                stations = snap.Stations,
+                updatedAtUtc = snap.UpdatedAtUtc
+            }
+        };
+        return SendTextAsync(socket, JsonSerializer.Serialize(envelope, JsonOptions), ct);
+    }
+
     private Task SendLedStateSnapshotAsync(WebSocket socket, CancellationToken ct)
     {
         var json = BuildLedStateEnvelope(CurrentLedState, HasConnectedGateway);
@@ -430,6 +469,46 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
             lock (_lockSync)
             {
                 _lockState = new LockStateSnapshot(state, reason, deviceId, DateTime.UtcNow, duration, true);
+            }
+        }
+        catch (JsonException)
+        {
+            // Geçersiz JSON yoksayılır
+        }
+    }
+
+    private void TryUpdateApStationsFromDevice(string deviceId, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("type", out var typeProp) ||
+                typeProp.GetString() != "AP_STATIONS" ||
+                !doc.RootElement.TryGetProperty("payload", out var payload) ||
+                !payload.TryGetProperty("stations", out var stationsEl) ||
+                stationsEl.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            var list = new List<ApStationInfo>();
+            foreach (var item in stationsEl.EnumerateArray())
+            {
+                var mac = item.TryGetProperty("macAddress", out var m)
+                    ? m.GetString()
+                    : (item.TryGetProperty("mac", out var m2) ? m2.GetString() : null);
+                if (string.IsNullOrWhiteSpace(mac)) continue;
+
+                var rssi = item.TryGetProperty("rssi", out var r) && r.TryGetInt32(out var rVal) ? rVal : -100;
+                var ip = item.TryGetProperty("ip", out var ipProp) ? ipProp.GetString() : null;
+
+                list.Add(new ApStationInfo(mac.Trim().ToUpperInvariant(), rssi, ip, now));
+            }
+
+            lock (_stationsSync)
+            {
+                _apStations = new ApStationsSnapshot(list, now, deviceId);
             }
         }
         catch (JsonException)

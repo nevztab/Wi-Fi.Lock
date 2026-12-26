@@ -87,6 +87,30 @@ public static partial class ApiEndpoints
                     : "ESP-Gateway şu anda çevrimdışı; bağlandığında otomatik senkronize edilecek."
             });
         });
+
+        api.MapGet("/lock/stations", (LockWebSocketHub hub) =>
+        {
+            var snap = hub.CurrentApStations;
+            return Results.Ok(new
+            {
+                gatewayConnected = hub.HasConnectedGateway,
+                stations = snap.Stations,
+                updatedAtUtc = snap.UpdatedAtUtc,
+                source = snap.Source
+            });
+        });
+
+        api.MapPost("/lock/stations/refresh", async (LockWebSocketHub hub, CancellationToken ct) =>
+        {
+            var requested = await hub.RequestApStationsAsync(ct);
+            return Results.Ok(new
+            {
+                requested,
+                message = requested
+                    ? "Hotspot bağlı cihaz listesi ESP'den istendi."
+                    : "ESP-Gateway şu anda çevrimdışı."
+            });
+        });
     }
 
     private static void MapDeviceEndpoints(RouteGroupBuilder api)
