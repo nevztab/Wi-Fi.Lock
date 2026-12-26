@@ -6,7 +6,7 @@
 
 ## Mevcut Proje Aşaması
 
-- **Aşama:** `2 — Uçtan Uca Kilit Kontrolü Çalışıyor (Web ↔ API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle)`
+- **Aşama:** `2 — Gerçek Zamanlı WebSocket + İki ESP Haberleşme & RSSI Kalibrasyonu`
 - **Son Güncelleme:** `2026-12-26`
 
 ---
@@ -16,10 +16,10 @@
 | Modül | Dizin | Durum | Son Güncelleyen / Branch | Sıradaki Adım |
 | :--- | :--- | :--- | :--- | :--- |
 | Kök & Dokümantasyon | `/` | Hazır (`.gitignore`, `AGENTS.md`, `PROGRESS.md`) | `main` | Saha kalibrasyonu & sonraki feature branch'ler |
-| ESP #1 (Gateway) | `firmware/esp-gateway/` | Canlı WSS + LED + UART Köprüsü Çalışıyor (LoLin v3) | `main` | Uzun süreli bağlantı kararlılık testi |
-| ESP #2 (Lock Controller) | `firmware/esp-lock/` | Canlı UART + Röle Uçtan Uca Testi Geçti (NodeMCU-32) | `main` | RSSI kalibrasyonu & fiziksel RFID kart testi |
-| Backend API | `api/` | Tam Kilit Yönetimi API + Kalıcı JSON Depo (.NET 10) | `main` | İleride EF Core & JWT geçişi |
-| Web Dashboard | `web/` | 5 Sekmeli Kilit Yönetim Paneli (React 19 + CF Pages) | `main` | Canlı RFID & RSSI senaryo testleri |
+| ESP #1 (Gateway) | `firmware/esp-gateway/` | Gerçek Zamanlı WSS + Watchdog + LED Hata Kodları | `feat/esp-lock-rssi-calibration` | LoLin v3'e yükleme & canlı test |
+| ESP #2 (Lock Controller) | `firmware/esp-lock/` | 1 sn Canlı RSSI/AP_STATIONS + LED Hata Kodları | `feat/esp-lock-rssi-calibration` | NodeMCU-32'ye yükleme & canlı RSSI testi |
+| Backend API | `api/` | Gerçek Zamanlı WS + 5 sn Gateway Watchdog (.NET 10) | `main` | İleride EF Core & JWT geçişi |
+| Web Dashboard | `web/` | 5 Sekmeli Gerçek Zamanlı Panel (React 19 + CF Pages) | `main` | Canlı RFID & RSSI senaryo testleri |
 
 ---
 
@@ -43,9 +43,11 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `feat/esp-lock-rssi-calibration` | `esp-gateway`, `esp-lock` | Her iki ESP tam gerçek zamanlı akışa geçirildi: `esp-gateway` 8 sn heartbeat + WS ping/pong + kayıpsız parçalı UART `SYNC_RULES` gönderimi + GPIO2 LED hata kodları (Wi-Fi/WS/UART); `esp-lock` 1 sn canlı `AP_STATIONS` akışı + kopmada RSSI sıfırlama + `RULES_SYNCED` onayı + GPIO2 LED hata/durum kodları eklendi; her iki karta yüklenip doğrulandı. |
 | 2026-12-26 | `main` | `web` | Manuel senkronizasyon ve yenileme butonları ("Kuralları ESP'ye Senkronize Et", "ESP'den Yenile", "Sunucudan Eşitle") kaldırıldı; tüm ekranlar saf canlı WebSocket akışıyla çalışacak şekilde sadeleştirildi. |
 | 2026-12-26 | `feat/realtime-ws-sync` | `api`, `web` | Tam gerçek zamanlı WebSocket senkronizasyonu eklendi: 5 sn periyotlu `GatewayWatchdogService` (22 sn sessiz kalan ESP'yi anında çevrimdışı düşürüp boş `AP_STATIONS` + `GATEWAY_STATUS` yayınlar), zenginleştirilmiş canlı `ACCESS_EVENT`, çoklu sekme senkronizasyonu (`RULES_UPDATED`, `LOGS_CLEARED`), canlı filtrelemeli `LogsTab` ve sağ üstte canlı noktalı çevrimiçi/çevrimdışı rozetleri. |
 | 2026-12-26 | `fix/api-ws-gateway-stability` | `api` | `LockWebSocketHub` içindeki eski zombie soketin yeni aktif `esp-gateway` bağlantısını sözlükten silmesine yol açan race condition düzeltildi; yeniden bağlantıda eski soket `Abort()` ile kapatılıyor ve soket başına `SemaphoreSlim` gönderim kilidi eklendi. |
+| 2026-12-26 | `feat/esp-lock-rssi-calibration` | `esp-lock` | NodeMCU-32 `src/main.cpp` içine `AP_STATIONS` (bağlantı/kopma anında + 3 sn periyodik) ve `GET_AP_STATIONS` yanıtı, 3 örneklik RSSI hareketli ortalama ve Kanal 6 / HT20 / 15 dBm SoftAP iyileştirmesi eklendi; `pio run` ile 0 hata/uyarı ile doğrulandı. |
 | 2026-12-26 | `feat/esp-lock-rssi-calibration` | `api`, `web` | Hotspot'a bağlı cihazların canlı listesi (`AP_STATIONS` / `GET_AP_STATIONS`, `GET /api/lock/stations`, `POST /api/lock/stations/refresh`) ve Web `Wi-Fi Cihazları` sekmesinden canlı RSSI görerek tek tıkla seçip yetkilendirme eklendi; protokol sözleşmesi `esp-lock/AGENTS.md` içine not edildi. |
 | 2026-12-26 | `feat/api-web-lock-management` | `esp-lock` | NodeMCU-32 v1.3 `src/main.cpp` içine `UNLOCK_CMD` (`durationMs` + otomatik kilitleme), `LOCK_CMD`, `SYNC_RULES` (NVS `Preferences` kalıcı önbelleği), `TIME_SYNC`, yetkili Wi-Fi MAC/RSSI + cooldown, MFRC522 RFID gün/saat/son kullanma kontrolü ve `GPIO 2` LED aynalaması eklendi; `pio run -t upload` ile canlı Web ↔ API ↔ LoLin v3 ↔ UART ↔ NodeMCU-32 ↔ Röle testi başarıyla doğrulandı. |
 | 2026-12-26 | `feat/api-web-lock-management` | `api`, `web` | Web'den tam kilit yönetimi eklendi: `GET /api/lock/status`, `POST /api/lock/unlock` (`durationMs`), `POST /api/lock/lock` (`LOCK_CMD`), `POST /api/lock/sync`, Wi-Fi cihazları ve misafir RFID kartları için tam CRUD (`POST/PUT/PATCH toggle/DELETE`) + doğrulama, filtrelenebilir/temizlenebilir loglar, `JsonFileLockStore` kalıcı depolama ve 5 sekmeli React yönetim paneli (`Kilit Yönetimi`, `Wi-Fi Cihazları`, `Misafir RFID`, `Erişim Logları`, `LED Test`). |
