@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-26 | `main` | `web` | Manuel senkronizasyon ve yenileme butonları ("Kuralları ESP'ye Senkronize Et", "ESP'den Yenile", "Sunucudan Eşitle") kaldırıldı; tüm ekranlar saf canlı WebSocket akışıyla çalışacak şekilde sadeleştirildi. |
 | 2026-12-26 | `feat/realtime-ws-sync` | `api`, `web` | Tam gerçek zamanlı WebSocket senkronizasyonu eklendi: 5 sn periyotlu `GatewayWatchdogService` (22 sn sessiz kalan ESP'yi anında çevrimdışı düşürüp boş `AP_STATIONS` + `GATEWAY_STATUS` yayınlar), zenginleştirilmiş canlı `ACCESS_EVENT`, çoklu sekme senkronizasyonu (`RULES_UPDATED`, `LOGS_CLEARED`), canlı filtrelemeli `LogsTab` ve sağ üstte canlı noktalı çevrimiçi/çevrimdışı rozetleri. |
 | 2026-12-26 | `fix/api-ws-gateway-stability` | `api` | `LockWebSocketHub` içindeki eski zombie soketin yeni aktif `esp-gateway` bağlantısını sözlükten silmesine yol açan race condition düzeltildi; yeniden bağlantıda eski soket `Abort()` ile kapatılıyor ve soket başına `SemaphoreSlim` gönderim kilidi eklendi. |
 | 2026-12-26 | `feat/esp-lock-rssi-calibration` | `api`, `web` | Hotspot'a bağlı cihazların canlı listesi (`AP_STATIONS` / `GET_AP_STATIONS`, `GET /api/lock/stations`, `POST /api/lock/stations/refresh`) ve Web `Wi-Fi Cihazları` sekmesinden canlı RSSI görerek tek tıkla seçip yetkilendirme eklendi; protokol sözleşmesi `esp-lock/AGENTS.md` içine not edildi. |

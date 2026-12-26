@@ -32,16 +32,6 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
     });
   }, [logs, method, granted, query]);
 
-  const handleRefreshFromServer = async () => {
-    setBusy(true);
-    try {
-      const next = await apiClient.getLogs({ take: 200 });
-      onLogsReplaced(next);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleClear = async () => {
     if (!window.confirm('Tüm erişim loglarını temizlemek istiyor musunuz?')) return;
     setBusy(true);
@@ -63,13 +53,6 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
             </h3>
           </div>
           <div className="btn-row">
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={handleRefreshFromServer}
-              disabled={busy}
-            >
-              Sunucudan Eşitle
-            </button>
             <button className="btn btn-danger btn-sm" onClick={handleClear} disabled={busy}>
               Logları Temizle
             </button>

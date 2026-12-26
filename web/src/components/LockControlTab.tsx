@@ -74,22 +74,6 @@ export function LockControlTab({
     }
   };
 
-  const handleSync = async () => {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await apiClient.syncLockRules();
-      setFeedback({ ok: res.synced, text: res.message });
-    } catch (err) {
-      setFeedback({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Senkronizasyon gönderilemedi.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const isUnlocked = lockState.state === 'UNLOCKED';
 
   return (
@@ -143,9 +127,6 @@ export function LockControlTab({
               </button>
               <button className="btn btn-danger" onClick={handleLock} disabled={busy}>
                 Hemen Kilitle
-              </button>
-              <button className="btn btn-secondary" onClick={handleSync} disabled={busy}>
-                Kuralları ESP&apos;ye Senkronize Et
               </button>
             </div>
           </div>

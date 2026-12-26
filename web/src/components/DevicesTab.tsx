@@ -34,8 +34,6 @@ export function DevicesTab({
   const [rssiThreshold, setRssiThreshold] = useState(-45);
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [stationMsg, setStationMsg] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -99,19 +97,6 @@ export function DevicesTab({
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'Yetkilendirme başarısız.' });
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleRefreshStations = async () => {
-    setRefreshing(true);
-    setStationMsg(null);
-    try {
-      const res = await apiClient.refreshApStations();
-      setStationMsg(res.message);
-    } catch (err) {
-      setStationMsg(err instanceof Error ? err.message : 'Liste yenilenemedi.');
-    } finally {
-      setRefreshing(false);
     }
   };
 
@@ -188,20 +173,11 @@ export function DevicesTab({
                 : ''}
             </p>
           </div>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={handleRefreshStations}
-            disabled={refreshing || !gatewayOnline}
-          >
-            {refreshing ? 'İsteniyor...' : "ESP'den Yenile"}
-          </button>
+          <span className={`badge ${gatewayOnline ? 'ok' : 'err'}`}>
+            <span className={`live-dot ${gatewayOnline ? 'online' : 'offline'}`} />
+            {gatewayOnline ? 'Canlı Akış' : 'Çevrimdışı'}
+          </span>
         </div>
-
-        {stationMsg && (
-          <div className="alert alert-ok" style={{ marginBottom: 12, marginTop: 0 }}>
-            {stationMsg}
-          </div>
-        )}
 
         {apStations.length === 0 ? (
           <p className="muted" style={{ marginBottom: 0 }}>
