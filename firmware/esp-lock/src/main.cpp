@@ -22,12 +22,16 @@
 
 // ESP32-WROOM-32U (Harici Antenli) Pin Eşlemesi
 static constexpr uint8_t PIN_SOLENOID_RELAY = 26; // Boot-safe pin
+static constexpr uint8_t PIN_BUZZER         = 25; // Aktif veya pasif buzzer (+ -> GPIO25, - -> GND)
 static constexpr uint8_t PIN_STATUS_LED     = 2;  // Dahili mavi LED (Aktif HIGH)
 static constexpr uint8_t PIN_RFID_SS        = 5;
 static constexpr uint8_t PIN_RFID_RST       = 22;
 static constexpr uint8_t PIN_UART_RX2       = 16; // LoLin D6 (TX) -> ESP32 RX2
 static constexpr uint8_t PIN_UART_TX2       = 17; // LoLin D5 (RX) <- ESP32 TX2
-static constexpr uint32_t GATEWAY_UART_BAUD = 19200;
+static constexpr uint32_t GATEWAY_UART_BAUD = 9600;
+
+// Aktif buzzer kullanıyorsanız true, pasif (piezo) buzzer kullanıyorsanız false yapın
+static constexpr bool BUZZER_ACTIVE_DC      = false;
 
 // Röle mantığı: Çoğu optokuplörlü 1 kanallı röle kartı Active LOW'dur (false); Active HIGH röle için true yapın.
 static constexpr bool RELAY_ACTIVE_HIGH          = true;
@@ -85,6 +89,41 @@ unsigned long syncedAtMs = 0;
 
 String gatewayUartBuffer;
 
+// Peş peşe gönderilen LOCK_STATE + ACCESS_EVENT paketlerinin 9600 baud (~146 ms/paket) + LoLin v3 TLS
+// şifrelemesi sırasında çakışmaması için 350 ms aralıklı non-blocking UART TX kuyruğu
+static constexpr uint8_t MAX_TX_QUEUE = 8;
+static constexpr uint32_t UART_TX_PACING_MS = 350;
+String uartTxQueue[MAX_TX_QUEUE];
+uint8_t uartTxHead = 0;
+uint8_t uartTxTail = 0;
+uint8_t uartTxCount = 0;
+unsigned long lastUartTxMs = 0;
+
+void enqueueToGateway(const String& line) {
+  if (uartTxCount >= MAX_TX_QUEUE) {
+    // En eski mesajı düşürerek kuyruğu tıkama
+    uartTxHead = (uartTxHead + 1) % MAX_TX_QUEUE;
+    uartTxCount--;
+  }
+  uartTxQueue[uartTxTail] = line;
+  uartTxTail = (uartTxTail + 1) % MAX_TX_QUEUE;
+  uartTxCount++;
+}
+
+void processGatewayTxQueue() {
+  if (uartTxCount == 0) return;
+  unsigned long now = millis();
+  if (lastUartTxMs != 0 && (now - lastUartTxMs) < UART_TX_PACING_MS) {
+    return;
+  }
+  String line = uartTxQueue[uartTxHead];
+  uartTxHead = (uartTxHead + 1) % MAX_TX_QUEUE;
+  uartTxCount--;
+  lastUartTxMs = now;
+  Serial2.println(line);
+  Serial.printf("[LOCK->GW] %s\n", line.c_str());
+}
+
 int parseTimeToMinutes(const char* hhmm, int fallback) {
   if (!hhmm || strlen(hhmm) < 4) return fallback;
   int h = 0, m = 0;
@@ -113,8 +152,74 @@ int64_t getCurrentEpochUtc() {
   return syncedEpochUtc + static_cast<int64_t>(elapsedSec);
 }
 
+struct BuzzerStep {
+  uint16_t freqHz;     // 0 = sessiz
+  uint16_t durationMs;
+};
+
+static constexpr uint8_t MAX_BUZZER_STEPS = 4;
+BuzzerStep buzzerQueue[MAX_BUZZER_STEPS];
+uint8_t buzzerStepCount = 0;
+uint8_t buzzerStepIndex = 0;
+unsigned long buzzerStepStartedMs = 0;
+bool buzzerRunning = false;
+
+void setBuzzerOutput(uint16_t freqHz) {
+  if (freqHz == 0) {
+    noTone(PIN_BUZZER);
+    digitalWrite(PIN_BUZZER, LOW);
+  } else if (BUZZER_ACTIVE_DC) {
+    digitalWrite(PIN_BUZZER, HIGH);
+  } else {
+    tone(PIN_BUZZER, freqHz);
+  }
+}
+
+void playBuzzerPattern(const BuzzerStep* steps, uint8_t count) {
+  if (count == 0 || count > MAX_BUZZER_STEPS) return;
+  for (uint8_t i = 0; i < count; i++) {
+    buzzerQueue[i] = steps[i];
+  }
+  buzzerStepCount = count;
+  buzzerStepIndex = 0;
+  buzzerStepStartedMs = millis();
+  buzzerRunning = true;
+  setBuzzerOutput(buzzerQueue[0].freqHz);
+}
+
+void playBuzzerBoot() {
+  static constexpr BuzzerStep pattern[] = {{2200, 80}};
+  playBuzzerPattern(pattern, 1);
+}
+
+void playBuzzerGranted() {
+  static constexpr BuzzerStep pattern[] = {{2400, 90}, {0, 60}, {3000, 130}};
+  playBuzzerPattern(pattern, 3);
+}
+
+void playBuzzerDenied() {
+  static constexpr BuzzerStep pattern[] = {{750, 480}};
+  playBuzzerPattern(pattern, 1);
+}
+
+void updateBuzzer() {
+  if (!buzzerRunning) return;
+  unsigned long now = millis();
+  if (now - buzzerStepStartedMs >= buzzerQueue[buzzerStepIndex].durationMs) {
+    buzzerStepIndex++;
+    if (buzzerStepIndex >= buzzerStepCount) {
+      buzzerRunning = false;
+      setBuzzerOutput(0);
+    } else {
+      buzzerStepStartedMs = now;
+      setBuzzerOutput(buzzerQueue[buzzerStepIndex].freqHz);
+    }
+  }
+}
+
 void triggerErrorFlash() {
   errorFlashUntilMs = millis() + ERROR_FLASH_DURATION_MS;
+  playBuzzerDenied();
 }
 
 void setRelay(bool unlock) {
@@ -162,8 +267,7 @@ void updateStatusLed() {
 void sendToGateway(const JsonDocument& doc) {
   String out;
   serializeJson(doc, out);
-  Serial2.println(out);
-  Serial.printf("[LOCK->GW] %s\n", out.c_str());
+  enqueueToGateway(out);
 }
 
 void publishLockState(bool unlocked, const char* reason, uint32_t durationMs = 0) {
@@ -231,6 +335,7 @@ void triggerUnlock(const char* reason, uint32_t durationMs = DEFAULT_UNLOCK_MS) 
   unlockStartedMs = millis();
   currentUnlockDurationMs = durationMs;
   setRelay(true);
+  playBuzzerGranted();
   publishLockState(true, reason, durationMs);
 }
 
@@ -449,7 +554,9 @@ void checkRfidReader() {
   int dayBitIndex = (localTm.tm_wday == 0) ? 6 : (localTm.tm_wday - 1);
   bool dayAllowed = (matched->allowedDaysMask & (1 << dayBitIndex)) != 0;
   int minuteOfDay = localTm.tm_hour * 60 + localTm.tm_min;
-  bool timeAllowed = (minuteOfDay >= matched->startMinuteOfDay && minuteOfDay <= matched->endMinuteOfDay);
+  bool timeAllowed = (matched->startMinuteOfDay <= matched->endMinuteOfDay)
+      ? (minuteOfDay >= matched->startMinuteOfDay && minuteOfDay <= matched->endMinuteOfDay)
+      : (minuteOfDay >= matched->startMinuteOfDay || minuteOfDay <= matched->endMinuteOfDay);
 
   if (!dayAllowed || !timeAllowed) {
     triggerErrorFlash();
@@ -515,14 +622,17 @@ void handleGatewayUart() {
 }
 
 void setup() {
-  // Güvenli açılış: Röleyi ve LED'i kilitli konumda başlat
+  // Güvenli açılış: Röleyi, buzzer'ı ve LED'i kapalı konumda başlat
   setRelay(false);
   pinMode(PIN_SOLENOID_RELAY, OUTPUT);
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
   pinMode(PIN_STATUS_LED, OUTPUT);
   digitalWrite(PIN_STATUS_LED, LOW);
   setRelay(false);
 
   Serial.begin(115200);
+  Serial2.setRxBufferSize(2048); // Uzun SYNC_RULES JSON paketlerinde RX taşmasını önle
   Serial2.begin(GATEWAY_UART_BAUD, SERIAL_8N1, PIN_UART_RX2, PIN_UART_TX2);
   Serial.println(F("\n[Wi-Fi.Lock] esp-lock (ESP32-WROOM-32U) başlatılıyor..."));
 
@@ -530,7 +640,12 @@ void setup() {
 
   SPI.begin();
   rfid.PCD_Init();
-  Serial.println(F("[RFID] MFRC522 hazır"));
+  byte rfidVer = rfid.PCD_ReadRegister(rfid.VersionReg);
+  if (rfidVer == 0x00 || rfidVer == 0xFF) {
+    Serial.printf("[RFID] UYARI: MFRC522 algılanamadı (VersionReg=0x%02X) - SPI kablolarını ve 3.3V'u kontrol edin!\n", rfidVer);
+  } else {
+    Serial.printf("[RFID] MFRC522 hazır (VersionReg=0x%02X)\n", rfidVer);
+  }
 
   WiFi.mode(WIFI_AP);
   WiFi.setSleep(false);
@@ -562,13 +677,16 @@ void setup() {
 
   publishLockState(false, "BOOT");
   publishApStations();
+  playBuzzerBoot();
 }
 
 void loop() {
   handleAutoRelock();
   handleGatewayUart();
+  processGatewayTxQueue();
   checkRfidReader();
   updateStatusLed();
+  updateBuzzer();
 
   unsigned long now = millis();
   if (now - lastRssiCheckMs >= RSSI_CHECK_MS) {

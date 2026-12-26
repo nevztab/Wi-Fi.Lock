@@ -37,7 +37,7 @@
 static constexpr uint8_t PIN_LOCK_RX = 14; // D5
 static constexpr uint8_t PIN_LOCK_TX = 12; // D6
 static constexpr uint8_t PIN_STATUS_LED = LED_BUILTIN; // GPIO2 (Aktif LOW)
-static constexpr uint32_t LOCK_UART_BAUD = 19200;
+static constexpr uint32_t LOCK_UART_BAUD = 9600;
 
 // GatewayWatchdogService 22 sn sessiz kalan gateway'i düşürür -> 8 sn heartbeat + WS ping/pong
 static constexpr uint32_t HEARTBEAT_INTERVAL_MS = 8000;
@@ -48,7 +48,47 @@ SoftwareSerial lockSerial(PIN_LOCK_RX, PIN_LOCK_TX);
 WebSocketsClient webSocket;
 
 String uartBuffer;
+String cachedTimeSyncJson;
+String cachedSyncRulesJson;
 unsigned long lastHeartbeatMs = 0;
+
+// İnternet / WebSocket koptuğunda esp-lock'tan gelen ACCESS_EVENT ve LOCK_STATE olaylarını saklayan çevrimdışı kuyruk
+static constexpr uint8_t MAX_OFFLINE_EVENTS = 15;
+static constexpr uint32_t OFFLINE_FLUSH_INTERVAL_MS = 120;
+String offlineQueue[MAX_OFFLINE_EVENTS];
+uint8_t offlineHead = 0;
+uint8_t offlineTail = 0;
+uint8_t offlineCount = 0;
+unsigned long lastOfflineFlushMs = 0;
+
+void enqueueOfflineEvent(const String& jsonLine) {
+  // Yalnızca gerçek giriş loglarını ve kilit durumlarını çevrimdışı sakla (periyodik AP_STATIONS kuyruğu doldurmasın)
+  if (jsonLine.indexOf("\"ACCESS_EVENT\"") < 0 && jsonLine.indexOf("\"LOCK_STATE\"") < 0) {
+    return;
+  }
+  if (offlineCount >= MAX_OFFLINE_EVENTS) {
+    offlineHead = (offlineHead + 1) % MAX_OFFLINE_EVENTS;
+    offlineCount--;
+  }
+  offlineQueue[offlineTail] = jsonLine;
+  offlineTail = (offlineTail + 1) % MAX_OFFLINE_EVENTS;
+  offlineCount++;
+  Serial.printf("[OFFLINE] Önbelleğe alındı (toplam: %u)\n", offlineCount);
+}
+
+void processOfflineFlush() {
+  if (offlineCount == 0 || !webSocket.isConnected()) return;
+  unsigned long now = millis();
+  if (lastOfflineFlushMs != 0 && (now - lastOfflineFlushMs) < OFFLINE_FLUSH_INTERVAL_MS) {
+    return;
+  }
+  String line = offlineQueue[offlineHead];
+  offlineHead = (offlineHead + 1) % MAX_OFFLINE_EVENTS;
+  offlineCount--;
+  lastOfflineFlushMs = now;
+  webSocket.sendTXT(line);
+  Serial.printf("[OFFLINE->WS] Gönderildi (kalan: %u) %s\n", offlineCount, line.c_str());
+}
 unsigned long lastLockRxMs = 0;
 bool lockEverSeen = false;
 
@@ -143,6 +183,14 @@ void forwardToLockUart(const uint8_t* data, size_t length) {
   yield();
 }
 
+bool isValidJsonMessage(const String& line) {
+  if (line.length() < 2 || line[0] != '{' || line[line.length() - 1] != '}') {
+    return false;
+  }
+  JsonDocument checkDoc;
+  return deserializeJson(checkDoc, line) == DeserializationError::Ok;
+}
+
 void handleIncomingWsText(uint8_t* payload, size_t length) {
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, payload, length);
@@ -156,6 +204,12 @@ void handleIncomingWsText(uint8_t* payload, size_t length) {
       Serial.printf("[WS->LED] TEST_LED_CMD -> %s\n", testLedOn ? "ON" : "OFF");
       sendTestLedState();
       return;
+    } else if (strcmp(type, "TIME_SYNC") == 0) {
+      cachedTimeSyncJson = "";
+      cachedTimeSyncJson.concat(reinterpret_cast<const char*>(payload), length);
+    } else if (strcmp(type, "SYNC_RULES") == 0) {
+      cachedSyncRulesJson = "";
+      cachedSyncRulesJson.concat(reinterpret_cast<const char*>(payload), length);
     }
   }
 
@@ -192,20 +246,38 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
 
 void handleLockUart() {
   while (lockSerial.available()) {
-    char c = static_cast<char>(lockSerial.read());
-    if (c == '\n') {
+    uint8_t raw = static_cast<uint8_t>(lockSerial.read());
+    if (raw == '\n') {
       uartBuffer.trim();
       if (uartBuffer.length() > 0) {
-        lockEverSeen = true;
-        lastLockRxMs = millis();
-        Serial.printf("[LOCK->WS] %s\n", uartBuffer.c_str());
-        if (webSocket.isConnected()) {
-          webSocket.sendTXT(uartBuffer);
+        if (!isValidJsonMessage(uartBuffer)) {
+          Serial.printf("[UART-DROP] Bozuk/yarım satır atlandı: %s\n", uartBuffer.c_str());
+        } else {
+          lockEverSeen = true;
+          lastLockRxMs = millis();
+          Serial.printf("[LOCK->WS] %s\n", uartBuffer.c_str());
+          if (webSocket.isConnected()) {
+            webSocket.sendTXT(uartBuffer);
+          } else {
+            enqueueOfflineEvent(uartBuffer);
+          }
+          // esp-lock yeniden başladıysa (BOOT), önbellekteki TIME_SYNC ve SYNC_RULES'ı otomatik geri gönder
+          if (uartBuffer.indexOf("\"reason\":\"BOOT\"") >= 0) {
+            if (cachedTimeSyncJson.length() > 0) {
+              delay(40);
+              forwardToLockUart(reinterpret_cast<const uint8_t*>(cachedTimeSyncJson.c_str()), cachedTimeSyncJson.length());
+            }
+            if (cachedSyncRulesJson.length() > 0) {
+              delay(80);
+              forwardToLockUart(reinterpret_cast<const uint8_t*>(cachedSyncRulesJson.c_str()), cachedSyncRulesJson.length());
+            }
+          }
         }
       }
       uartBuffer = "";
-    } else if (uartBuffer.length() < 1536) {
-      uartBuffer += c;
+    } else if (raw >= 0x20 && raw <= 0x7E && uartBuffer.length() < 1536) {
+      // Yalnızca geçerli ASCII karakterleri kabul et (bozuk UTF-8 byte'ları WebSocket'i asla düşürmez)
+      uartBuffer += static_cast<char>(raw);
     }
   }
 }
@@ -215,7 +287,8 @@ void setup() {
   pinMode(PIN_STATUS_LED, OUTPUT);
   writePhysicalLed(false);
 
-  lockSerial.begin(LOCK_UART_BAUD);
+  // 256 B RX + 256 B ISR tamponu: BearSSL TLS için yeterli heap bırakır, 150 ms TX pacing ile hiç taşmaz
+  lockSerial.begin(LOCK_UART_BAUD, SWSERIAL_8N1, PIN_LOCK_RX, PIN_LOCK_TX, false, 256, 256);
   Serial.println(F("\n[Wi-Fi.Lock] esp-gateway (LoLin v3) başlatılıyor..."));
 
   WiFi.mode(WIFI_STA);
@@ -241,7 +314,6 @@ void setup() {
   webSocket.setExtraHeaders(extraHeaders.c_str());
   webSocket.onEvent(onWebSocketEvent);
   webSocket.setReconnectInterval(3000);
-  webSocket.enableHeartbeat(10000, 3000, 2);
 
 #if WS_USE_SSL
   webSocket.beginSSL(WS_HOST, WS_PORT, WS_PATH);
@@ -253,6 +325,7 @@ void setup() {
 void loop() {
   webSocket.loop();
   handleLockUart();
+  processOfflineFlush();
   updateStatusLed();
 
   unsigned long now = millis();
