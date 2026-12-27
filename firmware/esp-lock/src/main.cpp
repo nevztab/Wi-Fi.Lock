@@ -110,6 +110,55 @@ void enqueueToGateway(const String& line) {
   uartTxCount++;
 }
 
+struct PendingAccessEvent {
+  uint32_t seq;
+  String json;
+  unsigned long lastSentMs;
+};
+
+static constexpr uint8_t MAX_RELIABLE_EVENTS = 30;
+static constexpr uint32_t EVENT_RETRY_MS     = 2500;
+PendingAccessEvent reliableQueue[MAX_RELIABLE_EVENTS];
+uint8_t reliableHead = 0;
+uint8_t reliableTail = 0;
+uint8_t reliableCount = 0;
+uint32_t nextEventSeq = 1;
+
+void enqueueReliableAccessEvent(const String& json, uint32_t seq) {
+  if (reliableCount >= MAX_RELIABLE_EVENTS) {
+    reliableHead = (reliableHead + 1) % MAX_RELIABLE_EVENTS;
+    reliableCount--;
+  }
+  reliableQueue[reliableTail] = {seq, json, 0};
+  reliableTail = (reliableTail + 1) % MAX_RELIABLE_EVENTS;
+  reliableCount++;
+  Serial.printf("[LOG-Q] Kuyruğa eklendi (seq=%lu, bekleyen=%u)\n", (unsigned long)seq, reliableCount);
+}
+
+void acknowledgeAccessEvent(uint32_t seq) {
+  if (reliableCount == 0) return;
+  if (reliableQueue[reliableHead].seq == seq) {
+    reliableHead = (reliableHead + 1) % MAX_RELIABLE_EVENTS;
+    reliableCount--;
+    Serial.printf("[LOG-Q] ACK alındı (seq=%lu, kalan=%u)\n", (unsigned long)seq, reliableCount);
+  }
+}
+
+void processReliableEventQueue() {
+  if (reliableCount == 0) return;
+  unsigned long now = millis();
+  PendingAccessEvent& front = reliableQueue[reliableHead];
+  if (front.lastSentMs == 0 || (now - front.lastSentMs) >= EVENT_RETRY_MS) {
+    // Normal TX kuyruğu boşken veya sırası geldiğinde gönder
+    if (lastUartTxMs == 0 || (now - lastUartTxMs) >= UART_TX_PACING_MS) {
+      front.lastSentMs = now;
+      lastUartTxMs = now;
+      Serial2.println(front.json);
+      Serial.printf("[LOCK->GW][SEQ=%lu] %s\n", (unsigned long)front.seq, front.json.c_str());
+    }
+  }
+}
+
 void processGatewayTxQueue() {
   if (uartTxCount == 0) return;
   unsigned long now = millis();
@@ -285,8 +334,10 @@ void publishLockState(bool unlocked, const char* reason, uint32_t durationMs = 0
 }
 
 void publishAccessEvent(const char* method, const String& identifier, bool granted, const char* reason, int rssi = 0, bool hasRssi = false) {
+  uint32_t seq = nextEventSeq++;
   JsonDocument doc;
   doc["type"] = "ACCESS_EVENT";
+  doc["seq"] = seq;
   doc["source"] = "esp-lock-01";
   JsonObject payload = doc["payload"].to<JsonObject>();
   payload["method"] = method;
@@ -296,7 +347,10 @@ void publishAccessEvent(const char* method, const String& identifier, bool grant
   }
   payload["granted"] = granted;
   payload["reason"] = reason;
-  sendToGateway(doc);
+
+  String out;
+  serializeJson(doc, out);
+  enqueueReliableAccessEvent(out, seq);
 }
 
 void publishApStations() {
@@ -581,7 +635,12 @@ void handleGatewayCommand(const String& rawJson) {
   const char* type = doc["type"] | "";
   JsonObjectConst payload = doc["payload"].as<JsonObjectConst>();
 
-  if (strcmp(type, "UNLOCK_CMD") == 0) {
+  if (strcmp(type, "EVENT_ACK") == 0) {
+    uint32_t seq = doc["seq"] | 0UL;
+    if (seq > 0) {
+      acknowledgeAccessEvent(seq);
+    }
+  } else if (strcmp(type, "UNLOCK_CMD") == 0) {
     uint32_t durationMs = payload["durationMs"] | DEFAULT_UNLOCK_MS;
     const char* reason = payload["reason"] | "REMOTE_UNLOCK";
     triggerUnlock(reason, durationMs);
@@ -683,6 +742,7 @@ void setup() {
 void loop() {
   handleAutoRelock();
   handleGatewayUart();
+  processReliableEventQueue();
   processGatewayTxQueue();
   checkRfidReader();
   updateStatusLed();

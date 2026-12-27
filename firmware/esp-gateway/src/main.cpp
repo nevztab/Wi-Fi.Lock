@@ -51,6 +51,7 @@ String uartBuffer;
 String cachedTimeSyncJson;
 String cachedSyncRulesJson;
 unsigned long lastHeartbeatMs = 0;
+uint32_t lastAckedEventSeq = 0;
 
 // İnternet / WebSocket koptuğunda esp-lock'tan gelen ACCESS_EVENT ve LOCK_STATE olaylarını saklayan çevrimdışı kuyruk
 static constexpr uint8_t MAX_OFFLINE_EVENTS = 15;
@@ -208,8 +209,13 @@ void handleIncomingWsText(uint8_t* payload, size_t length) {
       cachedTimeSyncJson = "";
       cachedTimeSyncJson.concat(reinterpret_cast<const char*>(payload), length);
     } else if (strcmp(type, "SYNC_RULES") == 0) {
-      cachedSyncRulesJson = "";
-      cachedSyncRulesJson.concat(reinterpret_cast<const char*>(payload), length);
+      String incoming;
+      incoming.concat(reinterpret_cast<const char*>(payload), length);
+      if (incoming == cachedSyncRulesJson) {
+        Serial.println(F("[WS->LOCK] SYNC_RULES değişmedi, UART tekrar gönderimi atlandı."));
+        return;
+      }
+      cachedSyncRulesJson = incoming;
     }
   }
 
@@ -244,25 +250,56 @@ void onWebSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
   }
 }
 
+void sendEventAckToLock(uint32_t seq) {
+  char buf[48];
+  int len = snprintf(buf, sizeof(buf), "{\"type\":\"EVENT_ACK\",\"seq\":%lu}", (unsigned long)seq);
+  if (len > 0) {
+    forwardToLockUart(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(len));
+    Serial.printf("[GW->LOCK] EVENT_ACK seq=%lu\n", (unsigned long)seq);
+  }
+}
+
 void handleLockUart() {
   while (lockSerial.available()) {
     uint8_t raw = static_cast<uint8_t>(lockSerial.read());
     if (raw == '\n') {
       uartBuffer.trim();
       if (uartBuffer.length() > 0) {
-        if (!isValidJsonMessage(uartBuffer)) {
+        JsonDocument parsed;
+        if (uartBuffer.length() < 2 || uartBuffer[0] != '{' ||
+            uartBuffer[uartBuffer.length() - 1] != '}' ||
+            deserializeJson(parsed, uartBuffer) != DeserializationError::Ok) {
           Serial.printf("[UART-DROP] Bozuk/yarım satır atlandı: %s\n", uartBuffer.c_str());
         } else {
           lockEverSeen = true;
           lastLockRxMs = millis();
-          Serial.printf("[LOCK->WS] %s\n", uartBuffer.c_str());
-          if (webSocket.isConnected()) {
-            webSocket.sendTXT(uartBuffer);
+
+          const char* msgType = parsed["type"] | "";
+          uint32_t seq = parsed["seq"] | 0UL;
+
+          if (strcmp(msgType, "ACCESS_EVENT") == 0 && seq > 0) {
+            // Daha önce ACK'lanan tekrar mesajıysa API'ye çift gönderme, sadece ACK yenile
+            if (seq <= lastAckedEventSeq) {
+              sendEventAckToLock(seq);
+            } else if (webSocket.isConnected() && webSocket.sendTXT(uartBuffer)) {
+              lastAckedEventSeq = seq;
+              Serial.printf("[LOCK->WS][ACK] %s\n", uartBuffer.c_str());
+              sendEventAckToLock(seq);
+            } else {
+              // Çevrimdışı veya gönderim başarısız -> ACK gönderme, esp-lock kuyrukta tutacak!
+              Serial.printf("[LOCK->WS][BEKLIYOR] WS kapalı, esp-lock seq=%lu tutacak\n", (unsigned long)seq);
+            }
           } else {
-            enqueueOfflineEvent(uartBuffer);
+            Serial.printf("[LOCK->WS] %s\n", uartBuffer.c_str());
+            bool sent = webSocket.isConnected() && webSocket.sendTXT(uartBuffer);
+            if (!sent) {
+              enqueueOfflineEvent(uartBuffer);
+            }
           }
-          // esp-lock yeniden başladıysa (BOOT), önbellekteki TIME_SYNC ve SYNC_RULES'ı otomatik geri gönder
+
+          // esp-lock yeniden başladıysa (BOOT), seq sayacını sıfırla ve önbellekteki TIME_SYNC/SYNC_RULES'ı gönder
           if (uartBuffer.indexOf("\"reason\":\"BOOT\"") >= 0) {
+            lastAckedEventSeq = 0;
             if (cachedTimeSyncJson.length() > 0) {
               delay(40);
               forwardToLockUart(reinterpret_cast<const uint8_t*>(cachedTimeSyncJson.c_str()), cachedTimeSyncJson.length());

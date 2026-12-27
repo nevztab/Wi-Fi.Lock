@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `main` | `esp-gateway`, `esp-lock` | Çevrimiçi ve çevrimdışı sıfır log kaybı için uçtan uca `EVENT_ACK` (`seq`) garantili teslimat kuyruğu eklendi: `esp-lock` 30 olaylık bekleyen kuyrukta `EVENT_ACK` gelene kadar 2.5 sn'de bir tekrar dener; `esp-gateway` yalnızca `webSocket.sendTXT() == true` sonrası ACK döner, tekrar eden `seq` çift kayıt üretmez ve değişmeyen `SYNC_RULES` UART'ta tekrar gönderilmez. |
 | 2026-12-27 | `main` | `web` | Cloudflare Pages `_middleware.ts` içinde `/sw.js` ve `/manifest.webmanifest` Basic Auth istisnasına alındı (Android/mobil SW kaydı düzeltildi) ve `useLockWebSocket` anlık `onMessage` callback'ine geçirilerek React 19 batching nedeniyle `ACCESS_EVENT` bildirimlerinin kaçması önlendi. |
 | 2026-12-27 | `main` | `web` | Mobil tarayıcı (Android Chrome + iOS PWA) bildirim desteği eklendi: `public/sw.js` Service Worker, `public/manifest.webmanifest` ve `ServiceWorkerRegistration.showNotification()` (titreşim + tıklayınca panele odaklanma) entegre edildi. |
 | 2026-12-27 | `main` | `web` | Tarayıcı bildirimleri hatalı/reddedilen giriş denemelerini (`⛔ Hatalı Giriş` + Türkçe sebep açıklaması) de kapsayacak şekilde genişletildi (`UNREGISTERED_DEVICE` için 60 sn spam koruması eklendi). |
