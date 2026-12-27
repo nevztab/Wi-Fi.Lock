@@ -96,5 +96,6 @@ public sealed record AccessLogEntry(
     int? Rssi,
     bool Granted,
     string Reason,
-    DateTime OccurredAtUtc
+    DateTime OccurredAtUtc,
+    string? DisplayName = null
 );

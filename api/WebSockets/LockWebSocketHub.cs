@@ -491,6 +491,7 @@ public sealed class LockWebSocketHub(ILockStore store, ILogger<LockWebSocketHub>
                 id = entry.Id,
                 method = entry.Method,
                 identifier = entry.Identifier,
+                displayName = entry.DisplayName,
                 rssi = entry.Rssi,
                 granted = entry.Granted,
                 reason = entry.Reason,

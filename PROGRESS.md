@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `feat/api-web-log-names-notifications` | `api`, `web` | Erişim loglarına ve canlı `ACCESS_EVENT` yayınlarına kayıtlı Wi-Fi cihazı / misafir RFID kartı adı (`displayName`) eklendi; Web panelinde üst çubuğa **Tarayıcı Bildirimleri** (`Notification` API) aç/kapat butonu eklenerek başarılı girişlerde anlık bildirim gönderilmesi sağlandı (`dotnet build` 0 hata). |
 | 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway`, `esp-lock` | UART hızı `9600` baud'a çekildi, `esp-lock` TX kuyruğu `350 ms` aralığa ayarlandı, `esp-gateway` tarafına ASCII/JSON (`isValidJsonMessage`) doğrulaması ve `256/256` `SoftwareSerial` tamponu eklendi; canlı RFID + buzzer + başarılı giriş logu testi doğrulandı. |
 | 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway` | İnternet/WS kopmasında `ACCESS_EVENT` ve `LOCK_STATE` olaylarını saklayıp yeniden bağlanınca topluca (`120 ms` aralıkla) API'ye yükleyen 15 olaylık çevrimdışı (offline) kuyruk eklendi. |
 | 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway`, `esp-lock` | Başarılı giriş loglarının kaybolmasına yol açan UART tampon taşması çözüldü: LoLin v3 `SoftwareSerial` RX 1024 B + `BOOT` anında `TIME_SYNC`/`SYNC_RULES` otomatik yeniden gönderimi; ESP32 `Serial2` RX 2048 B + 150 ms aralıklı non-blocking TX kuyruğu + gece yarısı aşan RFID saat aralığı desteği eklendi; her iki firmware 0 hata ile derlendi. |

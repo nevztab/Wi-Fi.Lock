@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from './api/client';
 import { DevicesTab } from './components/DevicesTab';
 import { DiagnosticsTab, type GatewayTelemetry } from './components/DiagnosticsTab';
@@ -17,6 +17,41 @@ import type {
 } from './types/protocol';
 
 type ActiveTab = 'lock' | 'devices' | 'rfid' | 'logs' | 'diagnostics' | 'test';
+type NotifPermission = NotificationPermission | 'unsupported';
+
+const NOTIF_STORAGE_KEY = 'wifilock_browser_notifications';
+
+function resolveLogDisplayName(
+  method: string,
+  identifier: string,
+  devices: AuthorizedDevice[],
+  rfidCards: RfidGuestCard[],
+  fallback?: string | null,
+): string | null {
+  const norm = identifier.trim().toUpperCase();
+  if (method.toUpperCase() === 'WIFI_PROXIMITY') {
+    const dev = devices.find((d) => d.macAddress.trim().toUpperCase() === norm);
+    if (dev) return dev.name;
+  } else if (method.toUpperCase() === 'RFID') {
+    const card = rfidCards.find((c) => c.cardUid.trim().toUpperCase() === norm);
+    if (card) return card.guestName;
+  } else if (method.toUpperCase() === 'REMOTE' && norm === 'DASHBOARD') {
+    return 'Web Paneli';
+  }
+  const anyDev = devices.find((d) => d.macAddress.trim().toUpperCase() === norm);
+  if (anyDev) return anyDev.name;
+  const anyCard = rfidCards.find((c) => c.cardUid.trim().toUpperCase() === norm);
+  if (anyCard) return anyCard.guestName;
+  return fallback ?? null;
+}
+
+function formatMethodLabel(method: string): string {
+  const upper = method.toUpperCase();
+  if (upper === 'WIFI_PROXIMITY') return 'Wi-Fi Yakınlık';
+  if (upper === 'RFID') return 'RFID Kart';
+  if (upper === 'REMOTE') return 'Uzaktan (Panel)';
+  return method;
+}
 
 export default function App() {
   const { connected, lastMessage, events, clearEvents } = useLockWebSocket('/ws/dashboard');
@@ -51,6 +86,54 @@ export default function App() {
     lastHeartbeatAt: null,
   });
   const [globalError, setGlobalError] = useState<string | null>(null);
+
+  const [notifPermission, setNotifPermission] = useState<NotifPermission>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported',
+  );
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const saved = window.localStorage.getItem(NOTIF_STORAGE_KEY);
+    return saved === null ? true : saved === 'true';
+  });
+
+  const devicesRef = useRef(devices);
+  const rfidCardsRef = useRef(rfidCards);
+  const notifEnabledRef = useRef(notifEnabled);
+  const notifiedIdsRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    devicesRef.current = devices;
+  }, [devices]);
+  useEffect(() => {
+    rfidCardsRef.current = rfidCards;
+  }, [rfidCards]);
+  useEffect(() => {
+    notifEnabledRef.current = notifEnabled;
+  }, [notifEnabled]);
+
+  const handleToggleNotifications = async () => {
+    if (notifPermission === 'unsupported' || typeof window === 'undefined' || !('Notification' in window)) {
+      return;
+    }
+    if (Notification.permission === 'default') {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+      if (result === 'granted') {
+        setNotifEnabled(true);
+        window.localStorage.setItem(NOTIF_STORAGE_KEY, 'true');
+        new Notification('Wi-Fi.Lock Bildirimleri Aktif', {
+          body: 'Birisi kapıdan giriş yaptığında anlık tarayıcı bildirimi alacaksınız.',
+          tag: 'wifilock-notif-enabled',
+        });
+      }
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      const next = !notifEnabled;
+      setNotifEnabled(next);
+      window.localStorage.setItem(NOTIF_STORAGE_KEY, String(next));
+    }
+  };
 
   // İlk yüklemede ve WebSocket her yeniden bağlandığında güncel verileri senkronize et
   useEffect(() => {
@@ -183,10 +266,21 @@ export default function App() {
       setLogs([]);
     } else if (lastMessage.type === 'ACCESS_EVENT') {
       const p = lastMessage.payload;
+      const method = typeof p.method === 'string' ? p.method : 'UNKNOWN';
+      const identifier = typeof p.identifier === 'string' ? p.identifier : '-';
+      const rawDisplayName = typeof p.displayName === 'string' ? p.displayName : null;
+      const resolvedName = resolveLogDisplayName(
+        method,
+        identifier,
+        devicesRef.current,
+        rfidCardsRef.current,
+        rawDisplayName,
+      );
       const entry: AccessLogEntry = {
         id: typeof p.id === 'number' ? p.id : Date.now(),
-        method: typeof p.method === 'string' ? p.method : 'UNKNOWN',
-        identifier: typeof p.identifier === 'string' ? p.identifier : '-',
+        method,
+        identifier,
+        displayName: resolvedName,
         rssi: typeof p.rssi === 'number' ? p.rssi : null,
         granted: Boolean(p.granted),
         reason: typeof p.reason === 'string' ? p.reason : '',
@@ -199,11 +293,50 @@ export default function App() {
         if (prev.some((l) => l.id === entry.id)) return prev;
         return [entry, ...prev].slice(0, 200);
       });
+
+      // Başarılı girişlerde tarayıcı bildirimi gönder
+      if (
+        entry.granted &&
+        notifEnabledRef.current &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        !notifiedIdsRef.current.has(entry.id)
+      ) {
+        notifiedIdsRef.current.add(entry.id);
+        const who = entry.displayName || entry.identifier;
+        const timeStr = new Date(entry.occurredAtUtc).toLocaleTimeString('tr-TR');
+        const rssiPart = entry.rssi != null ? ` (${entry.rssi} dBm)` : '';
+        try {
+          new Notification(`🔓 Giriş Yapıldı: ${who}`, {
+            body: `${formatMethodLabel(entry.method)}${rssiPart} • ${timeStr}`,
+            tag: `wifilock-entry-${entry.id}`,
+          });
+        } catch {
+          // Tarayıcı bildirim hatasını yoksay
+        }
+      }
     }
   }, [lastMessage]);
 
   const activeDeviceCount = devices.filter((d) => d.isActive).length;
   const activeRfidCount = rfidCards.filter((c) => c.isActive).length;
+
+  // Cihaz/kart ismi güncellendiğinde tüm log listesinde anında güncel ad görünsün
+  const enrichedLogs = useMemo(
+    () =>
+      logs.map((log) => ({
+        ...log,
+        displayName: resolveLogDisplayName(
+          log.method,
+          log.identifier,
+          devices,
+          rfidCards,
+          log.displayName,
+        ),
+      })),
+    [logs, devices, rfidCards],
+  );
 
   return (
     <div className="container">
@@ -214,7 +347,30 @@ export default function App() {
             Yakın Mesafe Wi-Fi &amp; Zaman Kısıtlı RFID Akıllı Kilit Yönetim Paneli
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {notifPermission !== 'unsupported' && (
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                notifPermission === 'granted' && notifEnabled ? '' : 'btn-ghost'
+              }`}
+              onClick={handleToggleNotifications}
+              disabled={notifPermission === 'denied'}
+              title={
+                notifPermission === 'denied'
+                  ? 'Tarayıcı site ayarlarından bildirim iznini açmalısınız.'
+                  : 'Birisi kapıdan giriş yaptığında tarayıcı bildirimi al'
+              }
+            >
+              {notifPermission === 'denied'
+                ? '🔕 Bildirim Engelli'
+                : notifPermission === 'granted' && notifEnabled
+                  ? '🔔 Bildirimler Açık'
+                  : notifPermission === 'granted'
+                    ? '🔕 Bildirimler Kapalı'
+                    : '🔔 Bildirimleri Aç'}
+            </button>
+          )}
           <span className={`badge ${connected ? 'ok' : 'err'}`}>
             <span className={`live-dot ${connected ? 'online' : 'offline'}`} />
             WS: {connected ? 'Canlı' : 'Çevrimdışı'}
@@ -283,7 +439,7 @@ export default function App() {
           totalDeviceCount={devices.length}
           activeRfidCount={activeRfidCount}
           totalRfidCount={rfidCards.length}
-          recentLogs={logs}
+          recentLogs={enrichedLogs}
           onLockUpdated={setLockState}
           onLogAdded={(log) =>
             setLogs((prev) => (prev.some((l) => l.id === log.id) ? prev : [log, ...prev]))
@@ -303,7 +459,7 @@ export default function App() {
 
       {activeTab === 'rfid' && <RfidCardsTab cards={rfidCards} onChanged={setRfidCards} />}
 
-      {activeTab === 'logs' && <LogsTab logs={logs} onLogsReplaced={setLogs} />}
+      {activeTab === 'logs' && <LogsTab logs={enrichedLogs} onLogsReplaced={setLogs} />}
 
       {activeTab === 'diagnostics' && (
         <DiagnosticsTab
@@ -313,7 +469,7 @@ export default function App() {
           lockState={lockState}
           activeDeviceCount={activeDeviceCount}
           activeRfidCount={activeRfidCount}
-          recentLogs={logs}
+          recentLogs={enrichedLogs}
         />
       )}
 

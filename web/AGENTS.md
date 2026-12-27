@@ -69,4 +69,4 @@ web/
   - `DiagnosticsTab.tsx` — Her iki ESP için canlı telemetri (`rssi`, `freeHeap`, `lockUartAlive`), aktif durum kodu rozeti ve animasyonlu LED hata kodları rehberi.
   - `LedTestTab.tsx` — İzole `/test` ESP LED kontrolü ve canlı WebSocket akışı.
 - **Canlı Senkronizasyon:** `RULES_UPDATED`, `ACCESS_EVENT`, `LOCK_STATE`, `AP_STATIONS`, `GATEWAY_STATUS` ve `LOGS_CLEARED` olaylarıyla tüm sekmeler sayfa yenilemeden anlık güncellenir; ESP veya WS koptuğunda sağ üst rozet anında kırmızı `Çevrimdışı` durumuna düşer.
-- **Son Güncelleme (2026-12-26):** Tam gerçek zamanlı WebSocket senkronizasyonu ve canlı rozetler eklendi (`feat/realtime-ws-sync`).
+- **Son Güncelleme (2026-12-27):** Log tablolarında (`LogsTab`, `LockControlTab`) cihaz/misafir adı (`displayName`) gösterimi + isme göre arama ve üst çubukta başarılı girişler için tarayıcı bildirimi (`Notification` API) aç/kapat kontrolü eklendi (`feat/api-web-log-names-notifications`).
