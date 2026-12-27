@@ -53,6 +53,31 @@ function formatMethodLabel(method: string): string {
   return method;
 }
 
+function formatReasonLabel(reason: string): string {
+  switch (reason.toUpperCase()) {
+    case 'AUTHORIZED_PROXIMITY':
+      return 'Yetkili Wi-Fi Yakınlık';
+    case 'RFID_SCHEDULE_GRANTED':
+      return 'Yetkili RFID Kart';
+    case 'REMOTE_UNLOCK':
+      return 'Uzaktan Kilit Açma';
+    case 'CARD_NOT_REGISTERED':
+      return 'Kayıtsız RFID Kart';
+    case 'OUTSIDE_ALLOWED_SCHEDULE':
+      return 'İzinli Saat Dışında';
+    case 'CARD_EXPIRED':
+      return 'Kart Süresi Dolmuş';
+    case 'REASON_TIME_UNSYNCED':
+      return 'Saat Senkronize Değil';
+    case 'UNREGISTERED_DEVICE':
+      return 'Kayıtsız Wi-Fi Cihazı';
+    case 'GATEWAY_OFFLINE':
+      return 'ESP-Gateway Çevrimdışı';
+    default:
+      return reason || 'Bilinmeyen Sebep';
+  }
+}
+
 export default function App() {
   const { connected, lastMessage, events, clearEvents } = useLockWebSocket('/ws/dashboard');
   const [activeTab, setActiveTab] = useState<ActiveTab>('lock');
@@ -100,6 +125,7 @@ export default function App() {
   const rfidCardsRef = useRef(rfidCards);
   const notifEnabledRef = useRef(notifEnabled);
   const notifiedIdsRef = useRef<Set<number>>(new Set());
+  const lastUnregNotifMsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     devicesRef.current = devices;
@@ -294,26 +320,44 @@ export default function App() {
         return [entry, ...prev].slice(0, 200);
       });
 
-      // Başarılı girişlerde tarayıcı bildirimi gönder
+      // Başarılı ve hatalı girişlerde tarayıcı bildirimi gönder
       if (
-        entry.granted &&
         notifEnabledRef.current &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
         Notification.permission === 'granted' &&
         !notifiedIdsRef.current.has(entry.id)
       ) {
-        notifiedIdsRef.current.add(entry.id);
-        const who = entry.displayName || entry.identifier;
-        const timeStr = new Date(entry.occurredAtUtc).toLocaleTimeString('tr-TR');
-        const rssiPart = entry.rssi != null ? ` (${entry.rssi} dBm)` : '';
-        try {
-          new Notification(`🔓 Giriş Yapıldı: ${who}`, {
-            body: `${formatMethodLabel(entry.method)}${rssiPart} • ${timeStr}`,
-            tag: `wifilock-entry-${entry.id}`,
-          });
-        } catch {
-          // Tarayıcı bildirim hatasını yoksay
+        let shouldNotify = true;
+        if (!entry.granted && entry.reason.toUpperCase() === 'UNREGISTERED_DEVICE') {
+          const nowMs = Date.now();
+          const lastMs = lastUnregNotifMsRef.current.get(entry.identifier) ?? 0;
+          if (nowMs - lastMs < 60000) {
+            shouldNotify = false;
+          } else {
+            lastUnregNotifMsRef.current.set(entry.identifier, nowMs);
+          }
+        }
+
+        if (shouldNotify) {
+          notifiedIdsRef.current.add(entry.id);
+          const who = entry.displayName || entry.identifier;
+          const timeStr = new Date(entry.occurredAtUtc).toLocaleTimeString('tr-TR');
+          const rssiPart = entry.rssi != null ? ` (${entry.rssi} dBm)` : '';
+          const title = entry.granted
+            ? `🔓 Giriş Yapıldı: ${who}`
+            : `⛔ Hatalı Giriş: ${who}`;
+          const body = entry.granted
+            ? `${formatMethodLabel(entry.method)}${rssiPart} • ${timeStr}`
+            : `${formatMethodLabel(entry.method)} • ${formatReasonLabel(entry.reason)}${rssiPart} • ${timeStr}`;
+          try {
+            new Notification(title, {
+              body,
+              tag: `wifilock-entry-${entry.id}`,
+            });
+          } catch {
+            // Tarayıcı bildirim hatasını yoksay
+          }
         }
       }
     }

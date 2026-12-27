@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `main` | `web` | Tarayıcı bildirimleri hatalı/reddedilen giriş denemelerini (`⛔ Hatalı Giriş` + Türkçe sebep açıklaması) de kapsayacak şekilde genişletildi (`UNREGISTERED_DEVICE` için 60 sn spam koruması eklendi). |
 | 2026-12-27 | `feat/api-web-log-names-notifications` | `api`, `web` | Erişim loglarına ve canlı `ACCESS_EVENT` yayınlarına kayıtlı Wi-Fi cihazı / misafir RFID kartı adı (`displayName`) eklendi; Web panelinde üst çubuğa **Tarayıcı Bildirimleri** (`Notification` API) aç/kapat butonu eklenerek başarılı girişlerde anlık bildirim gönderilmesi sağlandı (`dotnet build` 0 hata). |
 | 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway`, `esp-lock` | UART hızı `9600` baud'a çekildi, `esp-lock` TX kuyruğu `350 ms` aralığa ayarlandı, `esp-gateway` tarafına ASCII/JSON (`isValidJsonMessage`) doğrulaması ve `256/256` `SoftwareSerial` tamponu eklendi; canlı RFID + buzzer + başarılı giriş logu testi doğrulandı. |
 | 2026-12-27 | `feat/esp-lock-rfid-buzzer` | `esp-gateway` | İnternet/WS kopmasında `ACCESS_EVENT` ve `LOCK_STATE` olaylarını saklayıp yeniden bağlanınca topluca (`120 ms` aralıkla) API'ye yükleyen 15 olaylık çevrimdışı (offline) kuyruk eklendi. |
