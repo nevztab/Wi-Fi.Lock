@@ -10,12 +10,20 @@ function resolveWsUrl(defaultPath: string): string {
   return `${proto}//${window.location.host}${defaultPath}`;
 }
 
-export function useLockWebSocket(path = '/test/ws') {
+export function useLockWebSocket(
+  path = '/test/ws',
+  onMessage?: (envelope: WsEnvelope) => void,
+) {
   const [connected, setConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<WsEnvelope | null>(null);
   const [events, setEvents] = useState<LiveWsEvent[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
   const eventIdRef = useRef(1);
+  const onMessageRef = useRef(onMessage);
+
+  useEffect(() => {
+    onMessageRef.current = onMessage;
+  }, [onMessage]);
 
   useEffect(() => {
     let disposed = false;
@@ -38,6 +46,7 @@ export function useLockWebSocket(path = '/test/ws') {
         try {
           const parsed = JSON.parse(event.data) as WsEnvelope;
           setLastMessage(parsed);
+          onMessageRef.current?.(parsed);
           setEvents((prev) => [
             {
               id: eventIdRef.current++,

@@ -86,10 +86,11 @@ async function showBrowserNotification(title: string, body: string, tag: string)
   // Android Chrome ve mobil tarayıcılar doğrudan new Notification() yerine ServiceWorker.showNotification() ister
   if ('serviceWorker' in navigator) {
     try {
-      const reg =
-        (await navigator.serviceWorker.getRegistration('/')) ??
-        (await navigator.serviceWorker.register('/sw.js'));
-      if (reg && typeof reg.showNotification === 'function') {
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200)),
+      ]);
+      if (reg && reg.active && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
           tag,
@@ -111,7 +112,10 @@ async function showBrowserNotification(title: string, body: string, tag: string)
 }
 
 export default function App() {
-  const { connected, lastMessage, events, clearEvents } = useLockWebSocket('/ws/dashboard');
+  const handleWsMessageRef = useRef<(msg: import('./types/protocol').WsEnvelope) => void>(() => {});
+  const { connected, events, clearEvents } = useLockWebSocket('/ws/dashboard', (msg) =>
+    handleWsMessageRef.current(msg),
+  );
   const [activeTab, setActiveTab] = useState<ActiveTab>('lock');
 
   const [gatewayOnline, setGatewayOnline] = useState(false);
@@ -240,9 +244,7 @@ export default function App() {
     });
   }, [connected]);
 
-  useEffect(() => {
-    if (!lastMessage) return;
-
+  handleWsMessageRef.current = (lastMessage) => {
     if (lastMessage.type === 'LOCK_STATE') {
       const p = lastMessage.payload;
       const state = p.state === 'UNLOCKED' ? 'UNLOCKED' : 'LOCKED';
@@ -374,7 +376,7 @@ export default function App() {
         if (!entry.granted && entry.reason.toUpperCase() === 'UNREGISTERED_DEVICE') {
           const nowMs = Date.now();
           const lastMs = lastUnregNotifMsRef.current.get(entry.identifier) ?? 0;
-          if (nowMs - lastMs < 60000) {
+          if (nowMs - lastMs < 15000) {
             shouldNotify = false;
           } else {
             lastUnregNotifMsRef.current.set(entry.identifier, nowMs);
@@ -396,7 +398,7 @@ export default function App() {
         }
       }
     }
-  }, [lastMessage]);
+  };
 
   const activeDeviceCount = devices.filter((d) => d.isActive).length;
   const activeRfidCount = rfidCards.filter((c) => c.isActive).length;

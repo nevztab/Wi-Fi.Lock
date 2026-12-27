@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `main` | `web` | Cloudflare Pages `_middleware.ts` içinde `/sw.js` ve `/manifest.webmanifest` Basic Auth istisnasına alındı (Android/mobil SW kaydı düzeltildi) ve `useLockWebSocket` anlık `onMessage` callback'ine geçirilerek React 19 batching nedeniyle `ACCESS_EVENT` bildirimlerinin kaçması önlendi. |
 | 2026-12-27 | `main` | `web` | Mobil tarayıcı (Android Chrome + iOS PWA) bildirim desteği eklendi: `public/sw.js` Service Worker, `public/manifest.webmanifest` ve `ServiceWorkerRegistration.showNotification()` (titreşim + tıklayınca panele odaklanma) entegre edildi. |
 | 2026-12-27 | `main` | `web` | Tarayıcı bildirimleri hatalı/reddedilen giriş denemelerini (`⛔ Hatalı Giriş` + Türkçe sebep açıklaması) de kapsayacak şekilde genişletildi (`UNREGISTERED_DEVICE` için 60 sn spam koruması eklendi). |
 | 2026-12-27 | `feat/api-web-log-names-notifications` | `api`, `web` | Erişim loglarına ve canlı `ACCESS_EVENT` yayınlarına kayıtlı Wi-Fi cihazı / misafir RFID kartı adı (`displayName`) eklendi; Web panelinde üst çubuğa **Tarayıcı Bildirimleri** (`Notification` API) aç/kapat butonu eklenerek başarılı girişlerde anlık bildirim gönderilmesi sağlandı (`dotnet build` 0 hata). |

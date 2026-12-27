@@ -31,6 +31,12 @@ async function constantTimeEquals(a: string, b: string): Promise<boolean> {
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
+  // Service Worker ve PWA manifest istekleri tarayıcı tarafından Basic Auth başlığı olmadan çekilir (hassas veri içermez)
+  const pathname = new URL(context.request.url).pathname;
+  if (pathname === '/sw.js' || pathname === '/manifest.webmanifest') {
+    return context.next();
+  }
+
   const expectedUser = context.env.BASIC_AUTH_USER ?? '';
   const expectedPass = context.env.BASIC_AUTH_PASSWORD ?? '';
 
