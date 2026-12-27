@@ -182,7 +182,7 @@ export function LockControlTab({
                 <tr>
                   <th>Zaman</th>
                   <th>Yöntem</th>
-                  <th>Kimlik</th>
+                  <th>Cihaz / Kişi</th>
                   <th>RSSI</th>
                   <th>Sonuç</th>
                   <th>Sebep</th>
@@ -196,7 +196,16 @@ export function LockControlTab({
                       <code>{log.method}</code>
                     </td>
                     <td>
-                      <code>{log.identifier}</code>
+                      {log.displayName ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <strong>{log.displayName}</strong>
+                          <code className="muted" style={{ fontSize: '0.78rem' }}>
+                            {log.identifier}
+                          </code>
+                        </div>
+                      ) : (
+                        <code>{log.identifier}</code>
+                      )}
                     </td>
                     <td>{log.rssi != null ? `${log.rssi} dBm` : '—'}</td>
                     <td>

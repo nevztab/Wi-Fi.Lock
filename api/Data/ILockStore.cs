@@ -219,11 +219,44 @@ public sealed class JsonFileLockStore : ILockStore
         }
     }
 
+    private string? ResolveDisplayNameUnsafe(string method, string identifier)
+    {
+        if (string.IsNullOrWhiteSpace(identifier)) return null;
+        var norm = identifier.Trim();
+
+        if (method.Equals("WIFI_PROXIMITY", StringComparison.OrdinalIgnoreCase))
+        {
+            var dev = _devices.FirstOrDefault(d => d.MacAddress.Equals(norm, StringComparison.OrdinalIgnoreCase));
+            if (dev is not null) return dev.Name;
+        }
+        else if (method.Equals("RFID", StringComparison.OrdinalIgnoreCase))
+        {
+            var card = _rfidCards.FirstOrDefault(c => c.CardUid.Equals(norm, StringComparison.OrdinalIgnoreCase));
+            if (card is not null) return card.GuestName;
+        }
+        else if (method.Equals("REMOTE", StringComparison.OrdinalIgnoreCase) &&
+                 norm.Equals("dashboard", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Web Paneli";
+        }
+
+        // Yedek eşleştirme (yöntem farklı gelse bile kayıtlı MAC/UID varsa adını bul)
+        var fallbackDev = _devices.FirstOrDefault(d => d.MacAddress.Equals(norm, StringComparison.OrdinalIgnoreCase));
+        if (fallbackDev is not null) return fallbackDev.Name;
+
+        var fallbackCard = _rfidCards.FirstOrDefault(c => c.CardUid.Equals(norm, StringComparison.OrdinalIgnoreCase));
+        return fallbackCard?.GuestName;
+    }
+
     public IReadOnlyList<AccessLogEntry> GetLogs(int take = 50, string? method = null, bool? granted = null, string? query = null)
     {
         lock (_sync)
         {
-            IEnumerable<AccessLogEntry> seq = _logs;
+            IEnumerable<AccessLogEntry> seq = _logs.Select(l =>
+            {
+                var resolved = ResolveDisplayNameUnsafe(l.Method, l.Identifier) ?? l.DisplayName;
+                return resolved == l.DisplayName ? l : l with { DisplayName = resolved };
+            });
 
             if (!string.IsNullOrWhiteSpace(method))
             {
@@ -241,6 +274,7 @@ public sealed class JsonFileLockStore : ILockStore
                 var q = query.Trim();
                 seq = seq.Where(l =>
                     l.Identifier.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(l.DisplayName) && l.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
                     l.Reason.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                     l.Method.Contains(q, StringComparison.OrdinalIgnoreCase));
             }
@@ -256,6 +290,7 @@ public sealed class JsonFileLockStore : ILockStore
     {
         lock (_sync)
         {
+            var displayName = ResolveDisplayNameUnsafe(method, identifier);
             var entry = new AccessLogEntry(
                 _nextLogId++,
                 method,
@@ -263,7 +298,8 @@ public sealed class JsonFileLockStore : ILockStore
                 rssi,
                 granted,
                 reason,
-                DateTime.UtcNow);
+                DateTime.UtcNow,
+                displayName);
             _logs.Add(entry);
             // Bellekte/diskte son 1000 logu tut
             if (_logs.Count > 1000)

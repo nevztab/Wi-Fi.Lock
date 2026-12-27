@@ -23,6 +23,7 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
       if (
         q &&
         !log.identifier.toLowerCase().includes(q) &&
+        !(log.displayName ?? '').toLowerCase().includes(q) &&
         !log.reason.toLowerCase().includes(q) &&
         !log.method.toLowerCase().includes(q)
       ) {
@@ -93,7 +94,7 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
                   <th>#</th>
                   <th>Zaman</th>
                   <th>Yöntem</th>
-                  <th>Kimlik</th>
+                  <th>Cihaz / Kişi</th>
                   <th>RSSI</th>
                   <th>Sonuç</th>
                   <th>Sebep</th>
@@ -108,7 +109,16 @@ export function LogsTab({ logs, onLogsReplaced }: Props) {
                       <code>{log.method}</code>
                     </td>
                     <td>
-                      <code>{log.identifier}</code>
+                      {log.displayName ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <strong>{log.displayName}</strong>
+                          <code className="muted" style={{ fontSize: '0.78rem' }}>
+                            {log.identifier}
+                          </code>
+                        </div>
+                      ) : (
+                        <code>{log.identifier}</code>
+                      )}
                     </td>
                     <td>{log.rssi != null ? `${log.rssi} dBm` : '—'}</td>
                     <td>

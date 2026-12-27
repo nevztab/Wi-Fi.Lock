@@ -132,6 +132,7 @@ export interface AccessLogEntry {
   id: number;
   method: 'WIFI_PROXIMITY' | 'RFID' | 'REMOTE' | string;
   identifier: string;
+  displayName?: string | null;
   rssi?: number | null;
   granted: boolean;
   reason: string;

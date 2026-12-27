@@ -75,4 +75,4 @@ api/
   - **WebSocket:** `WS /ws/device`, `WS /ws/dashboard`, `WS /test/ws`
 - **WebSocket Mesajları:** `HEARTBEAT`, `UNLOCK_CMD`, `LOCK_CMD`, `LOCK_STATE`, `ACCESS_EVENT`, `SYNC_RULES`, `TIME_SYNC`, `GATEWAY_STATUS`, `AP_STATIONS`, `GET_AP_STATIONS`, `RULES_UPDATED`, `LOGS_CLEARED`, `TEST_LED_CMD`, `TEST_LED_STATE`
 - **Canlılık (Watchdog):** `Services/GatewayWatchdogService.cs` her 5 saniyede bir kontrol yapar; 22 saniyeden uzun süredir sessiz kalan ESP-Gateway soketini düşürüp tüm dashboard'lara anında çevrimdışı (`GATEWAY_STATUS`) ve boş `AP_STATIONS` yayınlar.
-- **Son Güncelleme (2026-12-26):** Gateway watchdog ve tam gerçek zamanlı WebSocket senkronizasyonu eklendi (`feat/realtime-ws-sync`).
+- **Son Güncelleme (2026-12-27):** `AccessLogEntry` ve `ACCESS_EVENT` yayınlarına kayıtlı Wi-Fi cihazı / RFID misafir adı (`displayName`) çözümlemesi ve isme göre log araması eklendi (`feat/api-web-log-names-notifications`).
