@@ -78,6 +78,38 @@ function formatReasonLabel(reason: string): string {
   }
 }
 
+async function showBrowserNotification(title: string, body: string, tag: string): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
+    return;
+  }
+
+  // Android Chrome ve mobil tarayıcılar doğrudan new Notification() yerine ServiceWorker.showNotification() ister
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ??
+        (await navigator.serviceWorker.register('/sw.js'));
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          tag,
+          renotify: true,
+          vibrate: [180, 80, 180],
+        } as NotificationOptions);
+        return;
+      }
+    } catch {
+      // SW kullanılamazsa masaüstü Notification API'ye düş
+    }
+  }
+
+  try {
+    new Notification(title, { body, tag });
+  } catch {
+    // Tarayıcı bildirim hatasını yoksay
+  }
+}
+
 export default function App() {
   const { connected, lastMessage, events, clearEvents } = useLockWebSocket('/ws/dashboard');
   const [activeTab, setActiveTab] = useState<ActiveTab>('lock');
@@ -127,6 +159,15 @@ export default function App() {
   const notifiedIdsRef = useRef<Set<number>>(new Set());
   const lastUnregNotifMsRef = useRef<Map<string, number>>(new Map());
 
+  // Mobil tarayıcı bildirimleri için Service Worker'ı açılışta kaydet
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // SW kaydı başarısızsa masaüstü fallback kullanılır
+      });
+    }
+  }, []);
+
   useEffect(() => {
     devicesRef.current = devices;
   }, [devices]);
@@ -147,10 +188,11 @@ export default function App() {
       if (result === 'granted') {
         setNotifEnabled(true);
         window.localStorage.setItem(NOTIF_STORAGE_KEY, 'true');
-        new Notification('Wi-Fi.Lock Bildirimleri Aktif', {
-          body: 'Birisi kapıdan giriş yaptığında anlık tarayıcı bildirimi alacaksınız.',
-          tag: 'wifilock-notif-enabled',
-        });
+        void showBrowserNotification(
+          'Wi-Fi.Lock Bildirimleri Aktif',
+          'Kapıdan giriş veya hatalı deneme olduğunda anlık bildirim alacaksınız.',
+          'wifilock-notif-enabled',
+        );
       }
       return;
     }
@@ -350,14 +392,7 @@ export default function App() {
           const body = entry.granted
             ? `${formatMethodLabel(entry.method)}${rssiPart} • ${timeStr}`
             : `${formatMethodLabel(entry.method)} • ${formatReasonLabel(entry.reason)}${rssiPart} • ${timeStr}`;
-          try {
-            new Notification(title, {
-              body,
-              tag: `wifilock-entry-${entry.id}`,
-            });
-          } catch {
-            // Tarayıcı bildirim hatasını yoksay
-          }
+          void showBrowserNotification(title, body, `wifilock-entry-${entry.id}`);
         }
       }
     }

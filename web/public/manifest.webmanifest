@@ -1,0 +1,8 @@
+{
+  "name": "Wi-Fi.Lock Akıllı Kilit Paneli",
+  "short_name": "Wi-Fi.Lock",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a"
+}
