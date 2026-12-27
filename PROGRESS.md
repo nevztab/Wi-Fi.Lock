@@ -43,6 +43,7 @@
 
 | Tarih | Branch | Modül | Yapılan Değişiklik / Özet |
 | :--- | :--- | :--- | :--- |
+| 2026-12-27 | `main` | `presentation` | Proje sunumu için az yazılı, görsel ve animasyon odaklı 7 slaytlık interaktif web sunumu (`presentation/index.html`) eklendi: radar kilit kapağı, 3 giriş yöntemi, hareketli paket akışı mimarisi, animasyonlu SVG donanım şeması, SoftAP/RSSI yakınlık sahnesi, zamanlı RFID okutma sahnesi ve canlı demo kapanışı. |
 | 2026-12-27 | `main` | `esp-gateway`, `esp-lock` | Çevrimiçi ve çevrimdışı sıfır log kaybı için uçtan uca `EVENT_ACK` (`seq`) garantili teslimat kuyruğu eklendi: `esp-lock` 30 olaylık bekleyen kuyrukta `EVENT_ACK` gelene kadar 2.5 sn'de bir tekrar dener; `esp-gateway` yalnızca `webSocket.sendTXT() == true` sonrası ACK döner, tekrar eden `seq` çift kayıt üretmez ve değişmeyen `SYNC_RULES` UART'ta tekrar gönderilmez. |
 | 2026-12-27 | `main` | `web` | Cloudflare Pages `_middleware.ts` içinde `/sw.js` ve `/manifest.webmanifest` Basic Auth istisnasına alındı (Android/mobil SW kaydı düzeltildi) ve `useLockWebSocket` anlık `onMessage` callback'ine geçirilerek React 19 batching nedeniyle `ACCESS_EVENT` bildirimlerinin kaçması önlendi. |
 | 2026-12-27 | `main` | `web` | Mobil tarayıcı (Android Chrome + iOS PWA) bildirim desteği eklendi: `public/sw.js` Service Worker, `public/manifest.webmanifest` ve `ServiceWorkerRegistration.showNotification()` (titreşim + tıklayınca panele odaklanma) entegre edildi. |

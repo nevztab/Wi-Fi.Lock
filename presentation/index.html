@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wi-Fi.Lock — İnteraktif Sunum</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --surface: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --blue: #3b82f6;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --violet: #a78bfa;
+      --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; width: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--font);
+      user-select: none;
+    }
+
+    /* Ambient Glows */
+    .ambient {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(700px 450px at 15% 18%, rgba(56, 189, 248, 0.14), transparent 65%),
+        radial-gradient(700px 450px at 85% 82%, rgba(16, 185, 129, 0.12), transparent 65%),
+        radial-gradient(500px 350px at 78% 15%, rgba(167, 139, 250, 0.08), transparent 65%);
+    }
+    .grid-bg {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+
+    /* Top & Bottom Chrome */
+    .progress {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 40;
+      background: rgba(148, 163, 184, 0.1);
+    }
+    .progress-bar {
+      height: 100%; width: 14.28%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 0 14px var(--cyan);
+    }
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 30;
+      padding: 0 28px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 800; font-size: 16px; letter-spacing: 0.02em;
+    }
+    .logo-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--emerald); box-shadow: 0 0 14px var(--emerald);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.6; } }
+
+    .chrome-btn {
+      background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border);
+      color: var(--text); padding: 7px 14px; border-radius: 10px;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.2s; backdrop-filter: blur(8px);
+    }
+    .chrome-btn:hover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.15); }
+
+    .bottombar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 60px; z-index: 30;
+      padding: 0 28px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .dots { display: flex; gap: 8px; align-items: center; }
+    .dot {
+      width: 9px; height: 9px; border-radius: 99px; border: none;
+      background: rgba(148, 163, 184, 0.28); cursor: pointer; transition: all 0.3s;
+    }
+    .dot.active { width: 30px; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+
+    /* Deck & Slides */
+    .deck { position: relative; z-index: 10; width: 100%; height: 100%; }
+    .slide {
+      position: absolute; inset: 0;
+      padding: 68px 48px 68px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      opacity: 0; visibility: hidden;
+      transform: translateX(48px) scale(0.97);
+      transition: opacity 0.45s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.45s;
+    }
+    .slide.active { opacity: 1; visibility: visible; transform: translateX(0) scale(1); }
+    .slide.prev { transform: translateX(-48px) scale(0.97); }
+    .wrap { width: 100%; max-width: 1180px; text-align: center; }
+
+    h1 {
+      font-size: clamp(44px, 6.5vw, 82px);
+      font-weight: 900; letter-spacing: -0.04em; line-height: 1.02;
+    }
+    h2 {
+      font-size: clamp(28px, 3.6vw, 46px);
+      font-weight: 800; letter-spacing: -0.03em; margin-bottom: 10px;
+    }
+    .grad {
+      background: linear-gradient(135deg, #ffffff 15%, var(--cyan) 58%, var(--emerald) 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--cyan); margin-bottom: 14px; letter-spacing: 0.06em;
+    }
+    .pill-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .pill {
+      font-family: var(--mono); font-size: 13px; font-weight: 600;
+      padding: 8px 16px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    }
+    .pill.c { border-color: rgba(56,189,248,.45); color: var(--cyan); background: rgba(56,189,248,.1); }
+    .pill.g { border-color: rgba(16,185,129,.45); color: var(--emerald); background: rgba(16,185,129,.1); }
+    .pill.a { border-color: rgba(245,158,11,.45); color: var(--amber); background: rgba(245,158,11,.1); }
+    .pill.r { border-color: rgba(244,63,94,.45); color: var(--rose); background: rgba(244,63,94,.12); }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 22px; border-radius: 14px; border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.85); color: var(--text);
+      font-size: 14.5px; font-weight: 700; cursor: pointer;
+      transition: all 0.22s ease;
+    }
+    .btn:hover { transform: translateY(-2px); border-color: var(--cyan); background: rgba(56, 189, 248, 0.18); }
+    .btn.primary {
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      color: #031120; border-color: transparent;
+      box-shadow: 0 10px 28px rgba(56, 189, 248, 0.35);
+    }
+    .btn.green {
+      background: linear-gradient(135deg, #059669, var(--emerald));
+      color: #021a12; border-color: transparent;
+      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.3);
+    }
+    .btn.red {
+      background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.5); color: #fda4af;
+    }
+    .btn.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.2); color: var(--cyan); }
+
+    /* ============ SLIDE 1: HERO RADAR LOCK ============ */
+    .hero-stage {
+      position: relative; width: 220px; height: 220px;
+      margin: 0 auto 24px; display: flex; align-items: center; justify-content: center;
+    }
+    .radar-ring {
+      position: absolute; inset: 0; border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      animation: radarExpand 3s ease-out infinite;
+    }
+    .radar-ring:nth-child(2) { animation-delay: 1s; }
+    .radar-ring:nth-child(3) { animation-delay: 2s; }
+    @keyframes radarExpand {
+      0% { transform: scale(0.55); opacity: 0.9; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+    .hero-orb {
+      position: relative; z-index: 2;
+      width: 136px; height: 136px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.28), rgba(15, 23, 42, 0.95));
+      border: 2.5px solid var(--cyan);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 54px; cursor: pointer;
+      box-shadow: 0 0 50px rgba(56, 189, 248, 0.35);
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hero-orb:hover { transform: scale(1.07); }
+    .hero-orb.open {
+      border-color: var(--emerald);
+      background: radial-gradient(circle at 35% 30%, rgba(16, 185, 129, 0.38), rgba(15, 23, 42, 0.95));
+      box-shadow: 0 0 65px rgba(16, 185, 129, 0.55);
+      transform: scale(1.1);
+    }
+    .hero-stage.open .radar-ring { border-color: rgba(16, 185, 129, 0.55); }
+
+    /* ============ SLIDE 2: 3 VISUAL CARDS ============ */
+    .cards-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 28px; }
+    .vcard {
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 24px; padding: 30px 22px; cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      position: relative; overflow: hidden;
+    }
+    .vcard:hover { transform: translateY(-8px); border-color: var(--cyan); box-shadow: 0 24px 50px rgba(0,0,0,0.45); }
+    .vcard.lit { border-color: var(--emerald); box-shadow: 0 0 40px rgba(16, 185, 129, 0.25); }
+    .vcard-anim {
+      height: 110px; display: flex; align-items: center; justify-content: center;
+      font-size: 56px; position: relative; margin-bottom: 14px;
+    }
+    .vcard h3 { font-size: 22px; font-weight: 800; margin-bottom: 10px; }
+    .wave-pulse {
+      position: absolute; width: 90px; height: 90px; border-radius: 50%;
+      border: 2px solid var(--cyan); opacity: 0;
+      animation: radarExpand 2.2s infinite;
+    }
+    .vcard.lit .wave-pulse { border-color: var(--emerald); }
+
+    /* ============ SLIDE 3: ANIMATED ARCHITECTURE PIPELINE ============ */
+    .pipe-box {
+      margin: 26px auto 18px; padding: 34px 24px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 24px; position: relative;
+    }
+    .pipe-nodes {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px;
+      position: relative; z-index: 2;
+    }
+    .pnode {
+      background: #0b1222; border: 2px solid var(--border);
+      border-radius: 20px; padding: 24px 12px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      transition: all 0.45s ease;
+    }
+    .pnode .ico { font-size: 48px; }
+    .pnode .nm { font-weight: 800; font-size: 18px; color: #f8fafc; }
+    .pnode .sub { font-size: 13.5px; font-weight: 600; color: #cbd5e1; }
+    .pnode.glow { border-color: var(--emerald); box-shadow: 0 0 38px rgba(16, 185, 129, 0.5); transform: translateY(-6px) scale(1.05); }
+    .pnode.glow-c { border-color: var(--cyan); box-shadow: 0 0 38px rgba(56, 189, 248, 0.5); transform: translateY(-6px) scale(1.05); }
+    .pnode.down { border-color: var(--rose); opacity: 0.4; box-shadow: 0 0 26px rgba(244, 63, 94, 0.35); }
+
+    .pipe-track {
+      position: absolute; left: 10%; right: 10%; top: 50%; height: 5px;
+      background: rgba(148, 163, 184, 0.2); z-index: 1; border-radius: 99px;
+      transform: translateY(-50%);
+    }
+    .packet-dot {
+      position: absolute; top: 50%; left: 0%;
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--cyan); box-shadow: 0 0 26px var(--cyan), 0 0 48px var(--cyan);
+      transform: translate(-50%, -50%);
+      opacity: 0; transition: left 1.05s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s, background 0.3s;
+    }
+    .status-banner {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 14px 28px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.92); border: 1.5px solid var(--border);
+      font-family: var(--font); font-size: 20px; font-weight: 700;
+      color: #f8fafc; min-height: 54px;
+    }
+
+    /* ============ SLIDE 4: VISUAL HARDWARE SVG ============ */
+    .hw-stage {
+      margin-top: 20px; padding: 24px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 24px;
+    }
+    .hw-svg { width: 100%; max-width: 980px; height: auto; display: block; margin: 0 auto; }
+    .wire {
+      fill: none; stroke: rgba(148, 163, 184, 0.22); stroke-width: 4;
+      stroke-linecap: round; transition: all 0.3s;
+    }
+    .wire.active {
+      stroke: var(--cyan); stroke-width: 5.5;
+      stroke-dasharray: 12 10;
+      animation: flowDash 0.8s linear infinite;
+      filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.85));
+    }
+    .wire.active-g {
+      stroke: var(--emerald); stroke-width: 5.5;
+      stroke-dasharray: 12 10;
+      animation: flowDash 0.8s linear infinite;
+      filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.85));
+    }
+    .wire.active-a {
+      stroke: var(--amber); stroke-width: 5.5;
+      stroke-dasharray: 12 10;
+      animation: flowDash 0.8s linear infinite;
+      filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.85));
+    }
+    @keyframes flowDash { to { stroke-dashoffset: -22; } }
+    .hw-box { cursor: pointer; transition: all 0.25s; }
+    .hw-box rect { transition: all 0.25s; }
+    .hw-box:hover rect { stroke: var(--cyan); stroke-width: 2.5; }
+    .hw-box.sel rect { stroke: var(--cyan); stroke-width: 3; filter: drop-shadow(0 0 14px rgba(56,189,248,0.45)); }
+
+    /* ============ SLIDE 5: VISUAL PHONE-TO-DOOR RSSI STAGE ============ */
+    .hallway {
+      margin: 22px auto 18px; height: 220px;
+      background: linear-gradient(90deg, rgba(15,23,42,0.85) 0%, rgba(16,185,129,0.08) 72%, rgba(16,185,129,0.22) 100%);
+      border: 1.5px solid var(--border); border-radius: 26px;
+      position: relative; overflow: hidden;
+    }
+    .zone-line {
+      position: absolute; top: 0; bottom: 0; width: 3px;
+      background: dashed; border-left: 3px dashed var(--emerald);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.6);
+    }
+    .zone-label {
+      position: absolute; top: 12px; transform: translateX(-50%);
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+      background: rgba(16,185,129,0.2); color: var(--emerald);
+      padding: 4px 10px; border-radius: 99px; border: 1px solid rgba(16,185,129,0.45);
+    }
+    .phone-actor {
+      position: absolute; top: 52%; transform: translate(-50%, -50%);
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      transition: left 0.14s ease-out;
+    }
+    .phone-icon {
+      width: 74px; height: 74px; border-radius: 22px;
+      background: #0f172a; border: 2px solid var(--cyan);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 38px; box-shadow: 0 0 30px rgba(56, 189, 248, 0.35);
+    }
+    .door-actor {
+      position: absolute; right: 28px; top: 50%; transform: translateY(-50%);
+      width: 112px; height: 152px; border-radius: 20px;
+      background: #0b1222; border: 2.5px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      transition: all 0.35s ease;
+    }
+    .door-actor.open {
+      border-color: var(--emerald);
+      background: rgba(16, 185, 129, 0.18);
+      box-shadow: 0 0 48px rgba(16, 185, 129, 0.45);
+      transform: translateY(-50%) scale(1.06);
+    }
+    .big-slider {
+      width: 100%; max-width: 680px; height: 10px; accent-color: var(--cyan); cursor: pointer;
+    }
+
+    /* ============ SLIDE 6: VISUAL RFID CARD TAP STAGE ============ */
+    .rfid-stage {
+      margin: 22px auto 18px; padding: 28px;
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 26px;
+      display: grid; grid-template-columns: 1fr 1.1fr; gap: 26px; align-items: center;
+    }
+    .tap-arena {
+      height: 220px; border-radius: 20px; background: #070d1b;
+      border: 1px solid var(--border); position: relative;
+      display: flex; align-items: center; justify-content: space-around;
+      overflow: hidden;
+    }
+    .rfid-card-visual {
+      width: 148px; height: 92px; border-radius: 14px;
+      background: linear-gradient(135deg, #1d4ed8, #06b6d4);
+      padding: 12px; text-align: left; color: #fff;
+      box-shadow: 0 14px 30px rgba(6, 182, 212, 0.35);
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      position: relative; z-index: 3;
+    }
+    .rfid-card-visual.tapping { transform: translateX(108px) scale(0.95) rotate(-4deg); }
+    .rfid-reader-visual {
+      width: 120px; height: 120px; border-radius: 24px;
+      background: #0f172a; border: 2.5px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 40px; transition: all 0.25s; position: relative; z-index: 2;
+    }
+    .rfid-reader-visual.ok {
+      border-color: var(--emerald); background: rgba(16, 185, 129, 0.2);
+      box-shadow: 0 0 46px rgba(16, 185, 129, 0.55);
+    }
+    .rfid-reader-visual.no {
+      border-color: var(--rose); background: rgba(244, 63, 94, 0.2);
+      box-shadow: 0 0 46px rgba(244, 63, 94, 0.55);
+      animation: shake 0.4s ease;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+    .clock-big {
+      font-family: var(--mono); font-size: 46px; font-weight: 900;
+      letter-spacing: 0.04em; color: var(--cyan);
+    }
+
+    /* ============ SLIDE 7: BIG LED & METRICS ============ */
+    .led-hero-box {
+      margin: 20px auto; padding: 30px;
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 26px; display: flex; flex-direction: column; align-items: center; gap: 22px;
+    }
+    .giant-led {
+      width: 96px; height: 96px; border-radius: 50%;
+      background: #1e293b; border: 3px solid rgba(148, 163, 184, 0.3);
+      transition: background 0.05s, box-shadow 0.05s;
+    }
+    .giant-led.blue {
+      background: #38bdf8; border-color: #e0f2fe;
+      box-shadow: 0 0 40px #38bdf8, 0 0 90px rgba(56, 189, 248, 0.65);
+    }
+    .giant-led.green {
+      background: #10b981; border-color: #d1fae5;
+      box-shadow: 0 0 40px #10b981, 0 0 90px rgba(16, 185, 129, 0.65);
+    }
+    .giant-led.red {
+      background: #f43f5e; border-color: #ffe4e6;
+      box-shadow: 0 0 40px #f43f5e, 0 0 90px rgba(244, 63, 94, 0.65);
+    }
+    .metrics-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; width: 100%; }
+    .metric-card {
+      background: #0a1020; border: 1px solid var(--border); border-radius: 18px; padding: 18px;
+    }
+    .metric-card .num { font-family: var(--mono); font-size: 32px; font-weight: 900; color: var(--cyan); }
+    .metric-card .lbl { font-size: 13px; color: var(--muted); margin-top: 4px; font-weight: 600; }
+
+    /* ============ SLIDE 8: FINALE ============ */
+    .finale-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 28px 0; }
+    .f-step {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 20px; padding: 22px 14px;
+    }
+    .f-step .ico { font-size: 38px; margin-bottom: 10px; }
+    .f-step .t { font-weight: 800; font-size: 15px; }
+
+    @media (max-width: 900px) {
+      .slide { padding: 64px 18px 64px; overflow-y: auto; justify-content: flex-start; }
+      .cards-3, .pipe-nodes, .rfid-stage, .metrics-3, .finale-grid { grid-template-columns: 1fr; }
+      .pipe-track { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+  <div class="grid-bg"></div>
+  <div class="progress"><div class="progress-bar" id="pBar"></div></div>
+
+  <header class="topbar">
+    <div class="logo"><span class="logo-dot"></span> Wi-Fi.Lock</div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span id="counter" style="font-family:var(--mono); font-size:13px; color:var(--muted); margin-right:6px;">01 / 07</span>
+      <button class="chrome-btn" onclick="toggleFS()">⛶ Tam Ekran</button>
+    </div>
+  </header>
+
+  <main class="deck">
+
+    <!-- ============== SLIDE 1: HERO ============== -->
+    <section class="slide active">
+      <div class="wrap">
+        <div class="hero-stage" id="heroStage">
+          <div class="radar-ring"></div>
+          <div class="radar-ring"></div>
+          <div class="radar-ring"></div>
+          <div class="hero-orb" id="heroOrb" onclick="triggerHeroLock()">🔒</div>
+        </div>
+        <h1><span class="grad">Wi-Fi.Lock</span></h1>
+        <div id="heroStatus" style="font-size:20px; color:var(--muted); margin-top:10px; font-weight:600;">
+          Çift-ESP Akıllı Kapı Kilidi
+        </div>
+        <div class="pill-row">
+          <span class="pill c">ESP32-WROOM-32U</span>
+          <span class="pill c">ESP8266 Gateway</span>
+          <span class="pill g">.NET 10 WebSocket</span>
+          <span class="pill a">React 19 PWA</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 2: 3 ACCESS MODES ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">3 AKILLI GİRİŞ YÖNTEMİ</div>
+        <h2>Kapıyı Açmanın 3 Yolu</h2>
+        <div class="cards-3">
+          <div class="vcard" onclick="flashCard(this, '📶 Yakın Mesafe: RSSI > -45 dBm')">
+            <div class="vcard-anim">
+              <div class="wave-pulse"></div>
+              <span>📱</span>
+            </div>
+            <h3>Yakın Mesafe Wi-Fi</h3>
+            <span class="pill c">Eller Serbest · SoftAP</span>
+          </div>
+
+          <div class="vcard" onclick="flashCard(this, '🪪 Misafir RFID: 08:00 – 10:00')">
+            <div class="vcard-anim">
+              <div class="wave-pulse" style="animation-delay:0.4s"></div>
+              <span>🪪</span>
+            </div>
+            <h3>Zamanlı Misafir RFID</h3>
+            <span class="pill a">Gün & Saat Kısıtlı</span>
+          </div>
+
+          <div class="vcard" onclick="flashCard(this, '🌐 Uzaktan Tek Tıkla Açılış')">
+            <div class="vcard-anim">
+              <div class="wave-pulse" style="animation-delay:0.8s"></div>
+              <span>🌐</span>
+            </div>
+            <h3>Canlı Web & PWA</h3>
+            <span class="pill g">Anlık Bildirim · WebSocket</span>
+          </div>
+        </div>
+        <div style="margin-top:24px; min-height:44px;">
+          <span class="status-banner" id="modeBanner" style="opacity:0; transition:opacity 0.25s;"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 3: LIVE ANIMATED ARCHITECTURE ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">CANLI VERİ AKIŞI</div>
+        <h2>Sistem Nasıl Haberleşir?</h2>
+
+        <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap; margin-top:16px;">
+          <button class="btn primary" onclick="playFlow('remote')">🔓 Uzaktan Aç</button>
+          <button class="btn green" onclick="playFlow('local')">📶 Yakın Mesafe Giriş</button>
+          <button class="btn red" onclick="playFlow('offline')">⚡ İnternet Kesilirse?</button>
+        </div>
+
+        <div class="pipe-box">
+          <div class="pipe-track"><div class="packet-dot" id="pkt"></div></div>
+          <div class="pipe-nodes">
+            <div class="pnode" id="n0"><div class="ico">🖥️</div><div class="nm">Web Panel</div><div class="sub">React 19 · PWA</div></div>
+            <div class="pnode" id="n1"><div class="ico">☁️</div><div class="nm">Bulut Sunucu</div><div class="sub">.NET 10 · WebSocket</div></div>
+            <div class="pnode" id="n2"><div class="ico">🌐</div><div class="nm">İnternet Köprüsü</div><div class="sub">ESP8266 · UART</div></div>
+            <div class="pnode" id="n3"><div class="ico">🧠</div><div class="nm">Kilit Kontrolcüsü</div><div class="sub">ESP32 · SoftAP</div></div>
+            <div class="pnode" id="n4"><div class="ico" id="doorPipeIco">🔒</div><div class="nm">Kapı Kilidi</div><div class="sub">12V Solenoid</div></div>
+          </div>
+        </div>
+
+        <div class="status-banner" id="pipeStatus">WebSocket · UART Haberleşme · Garantili Log Teslimatı</div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 4: VISUAL HARDWARE DIAGRAM ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">DONANIM HARİTASI</div>
+        <h2>Çift-ESP Bağlantıları</h2>
+
+        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <button class="btn active" onclick="hlHw('uart', this)">🔗 UART Köprüsü</button>
+          <button class="btn" onclick="hlHw('rfid', this)">🪪 MFRC522 RFID</button>
+          <button class="btn" onclick="hlHw('relay', this)">⚡ 12V Röle</button>
+          <button class="btn" onclick="hlHw('buzzer', this)">🔊 Buzzer</button>
+        </div>
+
+        <div class="hw-stage">
+          <svg class="hw-svg" viewBox="0 0 960 280">
+            <!-- Wires -->
+            <path id="w-uart" class="wire active" d="M 230 140 L 400 140" />
+            <path id="w-rfid" class="wire" d="M 580 105 C 650 105, 650 55, 725 55" />
+            <path id="w-relay" class="wire" d="M 580 140 L 725 140" />
+            <path id="w-buzzer" class="wire" d="M 580 175 C 650 175, 650 225, 725 225" />
+
+            <!-- LoLin v3 -->
+            <g class="hw-box sel" id="b-gw" onclick="hlHw('uart')">
+              <rect x="30" y="75" width="200" height="130" rx="18" fill="#0d172a" stroke="#38bdf8" stroke-width="2"/>
+              <text x="130" y="122" text-anchor="middle" fill="#f8fafc" font-size="20" font-weight="800">🌐 LoLin v3</text>
+              <text x="130" y="148" text-anchor="middle" fill="#38bdf8" font-size="13" font-family="monospace">ESP8266 · Gateway</text>
+              <text x="130" y="176" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="monospace">D5/D6 · 3.3V · WSS</text>
+            </g>
+
+            <!-- ESP32 -->
+            <g class="hw-box sel" id="b-esp" onclick="hlHw('uart')">
+              <rect x="400" y="65" width="180" height="150" rx="18" fill="#0d172a" stroke="#38bdf8" stroke-width="2"/>
+              <text x="490" y="116" text-anchor="middle" fill="#f8fafc" font-size="20" font-weight="800">🧠 ESP32-32U</text>
+              <text x="490" y="143" text-anchor="middle" fill="#10b981" font-size="13" font-family="monospace">Harici Anten · Lock</text>
+              <text x="490" y="172" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="monospace">SoftAP + NVS + GPIO</text>
+            </g>
+
+            <!-- RFID -->
+            <g class="hw-box" id="b-rfid" onclick="hlHw('rfid')">
+              <rect x="725" y="18" width="205" height="72" rx="16" fill="#0d172a" stroke="rgba(148,163,184,0.3)" stroke-width="2"/>
+              <text x="827" y="50" text-anchor="middle" fill="#f8fafc" font-size="17" font-weight="800">🪪 MFRC522 RFID</text>
+              <text x="827" y="72" text-anchor="middle" fill="#f59e0b" font-size="12" font-family="monospace">VSPI · 5/18/19/22/23</text>
+            </g>
+
+            <!-- Relay -->
+            <g class="hw-box" id="b-relay" onclick="hlHw('relay')">
+              <rect x="725" y="104" width="205" height="72" rx="16" fill="#0d172a" stroke="rgba(148,163,184,0.3)" stroke-width="2"/>
+              <text x="827" y="136" text-anchor="middle" fill="#f8fafc" font-size="17" font-weight="800">⚡ 12V Solenoid</text>
+              <text x="827" y="158" text-anchor="middle" fill="#10b981" font-size="12" font-family="monospace">GPIO 26 · Fail-Secure</text>
+            </g>
+
+            <!-- Buzzer -->
+            <g class="hw-box" id="b-buzzer" onclick="hlHw('buzzer')">
+              <rect x="725" y="190" width="205" height="72" rx="16" fill="#0d172a" stroke="rgba(148,163,184,0.3)" stroke-width="2"/>
+              <text x="827" y="222" text-anchor="middle" fill="#f8fafc" font-size="17" font-weight="800">🔊 Buzzer & LED</text>
+              <text x="827" y="244" text-anchor="middle" fill="#38bdf8" font-size="12" font-family="monospace">GPIO 25 · GPIO 2</text>
+            </g>
+          </svg>
+        </div>
+
+        <div style="margin-top:16px;">
+          <span class="status-banner" id="hwBadge">🔗 Çapraz UART · GPIO 16/17 ↔ D6/D5 · 9600 Baud · Ortak GND</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 5: INTERACTIVE RSSI WALK-UP ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">YAKIN MESAFE WI-FI</div>
+        <h2>SoftAP &amp; RSSI Yakınlık Kontrolü</h2>
+
+        <div class="hallway">
+          <div class="zone-line" style="left: 69%;"></div>
+          <div class="zone-label" style="left: 69%;">Eşik: -45 dBm</div>
+
+          <div class="phone-actor" id="phoneActor" style="left: 18%;">
+            <div class="phone-icon">📱</div>
+            <span class="pill c" id="rssiPill" style="padding:4px 12px; font-size:13px;">-78 dBm</span>
+          </div>
+
+          <div class="door-actor" id="doorActor">
+            <div style="font-size:48px;" id="doorIco">🔒</div>
+            <div style="font-family:var(--mono); font-size:12px; font-weight:800;" id="doorLbl">KİLİTLİ</div>
+          </div>
+        </div>
+
+        <input type="range" class="big-slider" id="walkSlider" min="-90" max="-25" value="-78" oninput="updateWalk()" />
+
+        <div style="display:flex; justify-content:center; gap:12px; margin-top:16px; flex-wrap:wrap;">
+          <button class="btn green" onclick="autoWalk(true)">🚶 Kapıya Yürü</button>
+          <button class="btn" onclick="autoWalk(false)">🚪 Uzaklaş</button>
+          <span class="pill" id="zonePill">Bölge Dışı</span>
+          <span class="pill" id="cdPill">Cooldown: Hazır</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 6: INTERACTIVE RFID TAP ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">ZAMAN KISITLI MİSAFİR RFID</div>
+        <h2>Komşu Kartı · Hafta İçi 08:00 – 10:00</h2>
+
+        <div class="rfid-stage">
+          <div>
+            <div class="tap-arena">
+              <div class="rfid-card-visual" id="cardVis">
+                <div style="font-family:var(--mono); font-size:10px; opacity:0.85;">MİSAFİR RFID</div>
+                <div style="font-weight:800; font-size:15px; margin-top:6px;" id="cardNameVis">Komşu Ayşe</div>
+                <div style="font-family:var(--mono); font-size:11px; margin-top:16px; opacity:0.9;">08:00 – 10:00</div>
+              </div>
+              <div class="rfid-reader-visual" id="readerVis">
+                <span id="readerIco">📡</span>
+                <span style="font-family:var(--mono); font-size:10px; color:var(--muted); margin-top:4px;">MFRC522</span>
+              </div>
+            </div>
+            <div style="margin-top:14px;">
+              <span class="status-banner" id="rfidBanner">MFRC522 · Yerel Zaman Penceresi</span>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:16px; align-items:center;">
+            <div class="clock-big" id="clockBig">09:15</div>
+            <input type="range" class="big-slider" id="timeSlider" min="0" max="1439" value="555" oninput="updateClock()" />
+            <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+              <button class="btn active" id="dWeekday" onclick="setRfidMode('weekday')">📅 Hafta İçi</button>
+              <button class="btn" id="dWeekend" onclick="setRfidMode('weekend')">📅 Hafta Sonu</button>
+              <button class="btn" id="dUnknown" onclick="setRfidMode('unknown')">❓ Yabancı Kart</button>
+            </div>
+            <button class="btn primary" style="width:100%; justify-content:center; font-size:16px;" onclick="tapCard()">
+              🪪 RFID Kartı Okut
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== SLIDE 7: FINALE ============== -->
+    <section class="slide">
+      <div class="wrap">
+        <div class="tag">CANLI DEMO</div>
+        <h1><span class="grad">Teşekkürler!</span></h1>
+        <div style="font-size:20px; color:var(--muted); margin-top:8px;">Uçtan uca çalışan prototip canlı demoya hazır.</div>
+
+        <div class="finale-grid">
+          <div class="f-step"><div class="ico">✅</div><div class="t">Çift-ESP Donanım</div></div>
+          <div class="f-step"><div class="ico">✅</div><div class="t">SoftAP + RFID + Röle</div></div>
+          <div class="f-step"><div class="ico">✅</div><div class="t">.NET 10 WebSocket</div></div>
+          <div class="f-step"><div class="ico">✅</div><div class="t">React 19 PWA Panel</div></div>
+        </div>
+
+        <div style="margin-top:10px;">
+          <a class="btn primary" href="https://dash.escybersec.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none; font-size:17px; padding:15px 30px;">
+            🚀 Canlı Demo
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bottombar">
+    <div style="display:flex; gap:8px;">
+      <button class="chrome-btn" onclick="prev()">←</button>
+      <button class="chrome-btn" onclick="next()">→</button>
+    </div>
+    <div class="dots" id="dots"></div>
+    <div style="width:72px;"></div>
+  </footer>
+
+  <script>
+    /* ===== DECK ===== */
+    const slides = [...document.querySelectorAll('.slide')];
+    const dotsBox = document.getElementById('dots');
+    let cur = 0;
+
+    slides.forEach((_, i) => {
+      const b = document.createElement('button');
+      b.className = 'dot' + (i === 0 ? ' active' : '');
+      b.onclick = () => go(i);
+      dotsBox.appendChild(b);
+    });
+
+    function go(i) {
+      if (i < 0 || i >= slides.length) return;
+      slides.forEach((s, idx) => {
+        s.classList.remove('active', 'prev');
+        if (idx < i) s.classList.add('prev');
+        if (idx === i) s.classList.add('active');
+      });
+      cur = i;
+      document.getElementById('counter').textContent = `0${cur + 1} / 0${slides.length}`;
+      document.getElementById('pBar').style.width = `${((cur + 1) / slides.length) * 100}%`;
+      [...dotsBox.children].forEach((d, idx) => d.classList.toggle('active', idx === cur));
+    }
+    const next = () => go(Math.min(slides.length - 1, cur + 1));
+    const prev = () => go(Math.max(0, cur - 1));
+    const toggleFS = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+    document.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft') prev();
+      else if (e.key.toLowerCase() === 'f') toggleFS();
+      else if (e.key >= '1' && e.key <= '7') go(Number(e.key) - 1);
+    });
+
+    /* ===== SLIDE 1: HERO LOCK ===== */
+    let hTimer;
+    function triggerHeroLock() {
+      const orb = document.getElementById('heroOrb');
+      const st = document.getElementById('heroStage');
+      const txt = document.getElementById('heroStatus');
+      clearTimeout(hTimer);
+      orb.classList.add('open'); st.classList.add('open');
+      orb.textContent = '🔓';
+      txt.textContent = 'KİLİT AÇIK — 4 sn sonra otomatik kapanır';
+      txt.style.color = 'var(--emerald)';
+      hTimer = setTimeout(() => {
+        orb.classList.remove('open'); st.classList.remove('open');
+        orb.textContent = '🔒';
+        txt.textContent = 'Çift-ESP Akıllı Kapı Kilidi';
+        txt.style.color = 'var(--muted)';
+      }, 4000);
+    }
+
+    /* ===== SLIDE 2: MODE CARDS ===== */
+    function flashCard(el, msg) {
+      document.querySelectorAll('.vcard').forEach(c => c.classList.remove('lit'));
+      el.classList.add('lit');
+      const b = document.getElementById('modeBanner');
+      b.textContent = msg;
+      b.style.opacity = '1';
+    }
+
+    /* ===== SLIDE 3: ANIMATED PACKET FLOW ===== */
+    let fTimers = [];
+    function playFlow(mode) {
+      fTimers.forEach(clearTimeout); fTimers = [];
+      const pkt = document.getElementById('pkt');
+      const st = document.getElementById('pipeStatus');
+      const door = document.getElementById('doorPipeIco');
+      for (let i = 0; i < 5; i++) document.getElementById('n' + i).classList.remove('glow', 'glow-c', 'down');
+      door.textContent = '🔒';
+
+      const pos = [0, 25, 50, 75, 100];
+      const move = (idx, color = 'var(--cyan)', nodeCls = 'glow-c') => {
+        pkt.style.opacity = '1';
+        pkt.style.background = color;
+        pkt.style.boxShadow = `0 0 26px ${color}, 0 0 48px ${color}`;
+        pkt.style.left = pos[idx] + '%';
+        const el = document.getElementById('n' + idx);
+        el.classList.add(nodeCls);
+        fTimers.push(setTimeout(() => el.classList.remove(nodeCls), 1350));
+      };
+
+      if (mode === 'remote') {
+        const steps = [
+          [0, () => { move(0); st.textContent = '🖥️ React Web Panelinden kapıyı açma komutu gönderildi'; }],
+          [1600, () => { move(1); st.textContent = '☁️ .NET Sunucu komutu WebSocket üzerinden anında iletti'; }],
+          [3200, () => { move(2); st.textContent = '🌐 ESP8266 Köprüsü komutu UART hattıyla ESP32\'ye aktardı'; }],
+          [4800, () => { move(3, 'var(--emerald)', 'glow'); st.textContent = '🧠 ESP32 kontrolcüsü röleye açılma sinyali gönderdi'; }],
+          [6400, () => { move(4, 'var(--emerald)', 'glow'); door.textContent = '🔓'; st.textContent = '🔓 12V Solenoid kilit açıldı — 4 saniye sonra otomatik kilitlenir'; }],
+          [8200, () => { move(0, 'var(--emerald)', 'glow'); st.textContent = '✅ WebSocket ile Web Paneli durumu anında güncellendi'; }]
+        ];
+        steps.forEach(([t, fn]) => fTimers.push(setTimeout(fn, t)));
+      } else if (mode === 'local') {
+        const steps = [
+          [0, () => { move(3, 'var(--emerald)', 'glow'); st.textContent = '📱 Yetkili telefon ESP32 SoftAP ağına yaklaştı ve eşiği geçti'; }],
+          [1600, () => { move(4, 'var(--emerald)', 'glow'); door.textContent = '🔓'; st.textContent = '🔓 12V Solenoid kilit eller serbest olarak otomatik açıldı'; }],
+          [3200, () => { move(2, 'var(--cyan)', 'glow-c'); st.textContent = '🌐 ESP8266 Köprüsü giriş kaydını UART üzerinden aldı ve onayladı'; }],
+          [4800, () => { move(1, 'var(--cyan)', 'glow-c'); st.textContent = '☁️ .NET Sunucu giriş kaydını WebSocket ile alıp kaydetti'; }],
+          [6400, () => { move(0, 'var(--emerald)', 'glow'); st.textContent = '🔔 React PWA üzerinden telefona anlık giriş bildirimi ulaştı'; }]
+        ];
+        steps.forEach(([t, fn]) => fTimers.push(setTimeout(fn, t)));
+      } else if (mode === 'offline') {
+        document.getElementById('n1').classList.add('down');
+        document.getElementById('n2').classList.add('down');
+        const steps = [
+          [0, () => { pkt.style.opacity = '0'; st.textContent = '⚡ İnternet koptu — .NET Bulut WebSocket bağlantısı kesildi'; }],
+          [1800, () => { move(3, 'var(--emerald)', 'glow'); st.textContent = '🧠 ESP32 kendi NVS hafızasındaki yetki kurallarıyla doğrulama yaptı'; }],
+          [3600, () => { move(4, 'var(--emerald)', 'glow'); door.textContent = '🔓'; st.textContent = '🔓 Solenoid kilit internetsiz de açıldı — kayıt yerel kuyrukta saklandı'; }],
+          [5600, () => { document.getElementById('n1').classList.remove('down'); document.getElementById('n2').classList.remove('down'); move(2, 'var(--amber)', 'glow-c'); st.textContent = '🌐 İnternet geri geldi — ESP8266 bekleyen kayıtları buluta aktarıyor'; }],
+          [7400, () => { move(0, 'var(--emerald)', 'glow'); st.textContent = '✅ Garantili teslimat tamamlandı — tüm kayıtlar sıfır kayıpla panele ulaştı'; }]
+        ];
+        steps.forEach(([t, fn]) => fTimers.push(setTimeout(fn, t)));
+      }
+    }
+
+    /* ===== SLIDE 4: HARDWARE HIGHLIGHT ===== */
+    const hwInfo = {
+      uart: ['w-uart', 'active', ['b-gw', 'b-esp'], '🔗 Çapraz UART · GPIO 16/17 ↔ D6/D5 · 9600 Baud · Ortak GND'],
+      rfid: ['w-rfid', 'active-a', ['b-esp', 'b-rfid'], '🪪 MFRC522 VSPI · GPIO 5 / 18 / 19 / 22 / 23 · 13.56 MHz'],
+      relay: ['w-relay', 'active-g', ['b-esp', 'b-relay'], '⚡ 12V Solenoid Röle · GPIO 26 (Boot-Safe & Fail-Secure)'],
+      buzzer: ['w-buzzer', 'active', ['b-esp', 'b-buzzer'], '🔊 Buzzer (GPIO 25) · İzinli 2 Bip · Reddedildi Uzun Bip']
+    };
+    function hlHw(k, btn) {
+      if (btn) {
+        btn.parentElement.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      }
+      ['w-uart','w-rfid','w-relay','w-buzzer'].forEach(id => document.getElementById(id).className.baseVal = 'wire');
+      ['b-gw','b-esp','b-rfid','b-relay','b-buzzer'].forEach(id => document.getElementById(id).classList.remove('sel'));
+      const [wId, wCls, boxes, label] = hwInfo[k];
+      document.getElementById(wId).className.baseVal = 'wire ' + wCls;
+      boxes.forEach(id => document.getElementById(id).classList.add('sel'));
+      document.getElementById('hwBadge').textContent = label;
+    }
+
+    /* ===== SLIDE 5: RSSI WALK-UP ===== */
+    let inZone = false, lockEnd = 0, cdEnd = 0;
+    function updateWalk() {
+      const val = Number(document.getElementById('walkSlider').value);
+      const pct = ((val + 90) / 65); // 0..1
+      const leftPct = 10 + pct * 68;
+      document.getElementById('phoneActor').style.left = leftPct + '%';
+      document.getElementById('rssiPill').textContent = val + ' dBm';
+
+      const now = Date.now();
+      const zPill = document.getElementById('zonePill');
+      if (val >= -45) {
+        zPill.textContent = '● Yakın Bölge (insideZone)';
+        zPill.className = 'pill g';
+        if (!inZone && now >= cdEnd) {
+          inZone = true;
+          lockEnd = now + 4000;
+          cdEnd = now + 8000;
+        }
+      } else {
+        inZone = false;
+        zPill.textContent = 'Bölge Dışı';
+        zPill.className = 'pill';
+      }
+      refreshWalkState();
+    }
+    function refreshWalkState() {
+      const now = Date.now();
+      const door = document.getElementById('doorActor');
+      const ico = document.getElementById('doorIco');
+      const lbl = document.getElementById('doorLbl');
+      const cd = document.getElementById('cdPill');
+      if (now < lockEnd) {
+        door.classList.add('open');
+        ico.textContent = '🔓';
+        lbl.textContent = `AÇIK (${Math.ceil((lockEnd - now) / 1000)}s)`;
+        lbl.style.color = 'var(--emerald)';
+      } else {
+        door.classList.remove('open');
+        ico.textContent = '🔒';
+        lbl.textContent = 'KİLİTLİ';
+        lbl.style.color = 'var(--muted)';
+      }
+      if (now < cdEnd) {
+        cd.textContent = `Cooldown: ${Math.ceil((cdEnd - now) / 1000)}s`;
+        cd.className = 'pill a';
+      } else {
+        cd.textContent = 'Cooldown: Hazır';
+        cd.className = 'pill g';
+      }
+    }
+    setInterval(refreshWalkState, 250);
+    function autoWalk(inward) {
+      const s = document.getElementById('walkSlider');
+      let v = Number(s.value);
+      const target = inward ? -34 : -80;
+      const step = inward ? 3 : -4;
+      const t = setInterval(() => {
+        v += step;
+        if ((inward && v >= target) || (!inward && v <= target)) { v = target; clearInterval(t); }
+        s.value = v; updateWalk();
+      }, 65);
+    }
+    updateWalk();
+
+    /* ===== SLIDE 6: RFID TAP ===== */
+    let rfidMode = 'weekday';
+    function updateClock() {
+      const m = Number(document.getElementById('timeSlider').value);
+      const hh = String(Math.floor(m / 60)).padStart(2, '0');
+      const mm = String(m % 60).padStart(2, '0');
+      document.getElementById('clockBig').textContent = `${hh}:${mm}`;
+    }
+    function setRfidMode(m) {
+      rfidMode = m;
+      ['dWeekday', 'dWeekend', 'dUnknown'].forEach(id => document.getElementById(id).classList.remove('active'));
+      if (m === 'weekday') { document.getElementById('dWeekday').classList.add('active'); document.getElementById('cardNameVis').textContent = 'Komşu Ayşe'; }
+      if (m === 'weekend') { document.getElementById('dWeekend').classList.add('active'); document.getElementById('cardNameVis').textContent = 'Komşu Ayşe'; }
+      if (m === 'unknown') { document.getElementById('dUnknown').classList.add('active'); document.getElementById('cardNameVis').textContent = 'Yabancı Kart'; }
+    }
+    function tapCard() {
+      const card = document.getElementById('cardVis');
+      const reader = document.getElementById('readerVis');
+      const ico = document.getElementById('readerIco');
+      const banner = document.getElementById('rfidBanner');
+      const mins = Number(document.getElementById('timeSlider').value);
+      const inTime = mins >= 8 * 60 && mins <= 10 * 60;
+      const ok = rfidMode === 'weekday' && inTime;
+
+      card.classList.add('tapping');
+      reader.classList.remove('ok', 'no');
+      setTimeout(() => {
+        if (ok) {
+          reader.classList.add('ok'); ico.textContent = '🔓';
+          banner.textContent = '✅ İZİNLİ — 2 Kısa Bip · Kapı Açıldı!';
+          banner.style.color = 'var(--emerald)';
+        } else {
+          reader.classList.add('no'); ico.textContent = '⛔';
+          const reason = rfidMode === 'unknown' ? 'Kayıtsız Kart' : (rfidMode === 'weekend' ? 'Hafta Sonu Yasak' : 'Saat Dışı (08:00–10:00)');
+          banner.textContent = `⛔ REDDEDİLDİ (${reason}) — Uzun Bip`;
+          banner.style.color = 'var(--rose)';
+        }
+      }, 280);
+      setTimeout(() => { card.classList.remove('tapping'); }, 1100);
+    }
+  </script>
+</body>
+</html>
